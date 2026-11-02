@@ -35,7 +35,9 @@ try {
   const version = execFileSync(process.execPath, [cli, '--version'], { cwd: temp, encoding: 'utf8' }).trim();
   assert.equal(version, packed.version);
   const config = JSON.parse(execFileSync(process.execPath, [cli, 'config', 'pi'], { cwd: temp, encoding: 'utf8' }));
-  assert.equal(config.mcpServers.anilist.args[0], join(installed, 'dist', 'index.js'));
+  // macOS resolves /var to /private/var when importing a module. Compare the
+  // actual file identities rather than two spellings of the temporary path.
+  assert.equal(await realpath(config.mcpServers.anilist.args[0]), await realpath(join(installed, 'dist', 'index.js')));
   const codex = execFileSync(process.execPath, [cli, 'config', 'codex'], { cwd: temp, encoding: 'utf8' });
   assert(codex.startsWith('[mcp_servers.anilist]'));
   stage = 'installed MCP process';
