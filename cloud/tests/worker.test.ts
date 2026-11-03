@@ -20,6 +20,7 @@ const cookies = (r: Response) => r.headers.getSetCookie().map(v => v.split(';')[
 async function review(path: string) {
   const page = await fetchCloud(new URL(path, base));
   expect(page.status).toBe(200);
+  expect(page.headers.get('referrer-policy')).toBe('same-origin');
   const csrf = /name="csrf" value="([^"]+)"/.exec(await page.text())![1]!;
   const cookie = cookies(page);
   const reviewed = await fetchCloud(new URL(path, base), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', Cookie: cookie, Origin: base }, body: new URLSearchParams({ csrf, action: 'review', key: 'test-owner-key' }), redirect: 'manual' });
@@ -77,6 +78,7 @@ describe('Workers deployment', () => {
     expect((await fetchCloud('https://evil.test/health')).status).toBe(403);
     expect((await fetchCloud(`${base}/health`, { headers: { Host: 'evil.test' } })).status).toBe(403);
     expect((await fetchCloud(`${base}/mcp`, { headers: { Origin: 'https://evil.test' } })).status).toBe(403);
+    expect((await fetchCloud(`${base}/mcp`, { method: 'POST', headers: { Origin: 'null', Referer: `${base}/login/example` } })).status).toBe(403);
     expect((await fetchCloud(`${base}/mcp?access_token=private`)).status).toBe(400);
     expect((await worker.fetch(new Request(`${base}/health`), { ...bindings, OWNER_LOGIN_KEY: '' })).status).toBe(503);
     expect(mock.requests).toHaveLength(0);

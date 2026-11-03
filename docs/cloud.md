@@ -10,6 +10,8 @@ Cloudflare Workers and SQLite Durable Objects are available on the Free plan, wi
 
 Requires Node.js 22.19+ and a free Cloudflare account. In the project terminal:
 
+Windows PowerShell: use `npm.cmd` in place of `npm` if PowerShell blocks `npm.ps1`. You do not need to change the execution policy.
+
 ```sh
 npm ci
 npm exec -- wrangler login

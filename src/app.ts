@@ -31,7 +31,10 @@ export async function createApp(config: Config, store: SecretStore, service = ne
     const origin = req.headers.origin;
     if (origin && !config.allowedOrigins.includes(origin)) { res.status(403).send('Unrecognized Origin header.'); return; }
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    // no-referrer turns navigation-mode HTML form POST origins into "null".
+    // Preserve same-origin form authentication while suppressing cross-origin
+    // referrers, including the OAuth callback. Opaque origins remain rejected.
+    res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const callbackOrigins = [...new Set(config.redirectUris.map(uri => new URL(uri).origin))].join(' ');
     res.setHeader('Content-Security-Policy', `default-src 'none'; form-action 'self' ${callbackOrigins}; frame-ancestors 'none'; base-uri 'none'`);

@@ -10,8 +10,10 @@ Manage your AniList anime and manga library through a standard MCP server. Works
 
 Requires **Node.js 22.19+**. Install the compiled GitHub release with npm:
 
+On **Windows PowerShell**, use `npm.cmd` wherever these examples say `npm` if script execution is disabled. For example, `npm.cmd run copy-secret -- login` works without changing your execution policy.
+
 ```sh
-npm install --global https://github.com/nochinsky/anilist-manager-mcp/releases/download/v1.1.0/anilist-manager-mcp-1.1.0.tgz
+npm install --global https://github.com/nochinsky/anilist-manager-mcp/releases/download/v1.1.1/anilist-manager-mcp-1.1.1.tgz
 anilist-mcp setup
 ```
 
@@ -41,7 +43,7 @@ If the command is not found after global installation, reopen your terminal and 
 Install directly from the tagged GitHub source (requires Git and allows the build hook):
 
 ```sh
-npm install --global github:nochinsky/anilist-manager-mcp#v1.1.0
+npm install --global github:nochinsky/anilist-manager-mcp#v1.1.1
 ```
 
 Or develop from a checkout:

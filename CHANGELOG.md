@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Fix real browser login and write-review forms: preserve same-origin POST origins while suppressing cross-origin referrers. Opaque and hostile origins remain blocked.
+- Verify the original failure and corrected browser form submission with isolated test credentials; extend HTTP and Workers regression checks.
+- Document `npm.cmd` for PowerShell installations that block `npm.ps1`.
+
 ## 1.1.0
 
 - Optional hosted MCP on Cloudflare Workers with SQLite Durable Objects, using the same 19 tools as local stdio.

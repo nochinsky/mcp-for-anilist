@@ -25,6 +25,9 @@ afterEach(async () => { await Promise.all(clients.splice(0).map(c => c.close()))
 const getCookies = (r: Response) => r.headers.getSetCookie().map(v => v.split(';')[0]).join('; ');
 async function formReview(path: string, login = 'test-login-key') {
   const page = await fetch(new URL(path, base));
+  // HTML navigation POSTs suppress Origin under no-referrer. The forms must
+  // preserve their own origin while keeping cross-origin callbacks referrer-free.
+  expect(page.headers.get('referrer-policy')).toBe('same-origin');
   const text = await page.text();
   const csrf = /name="csrf" value="([^"]+)"/.exec(text)?.[1] || '';
   const cookie = getCookies(page);
@@ -88,6 +91,7 @@ describe('authenticated Streamable HTTP', () => {
     });
     expect(status).toBe(403);
     expect((await fetch(`${base}/mcp`, { headers: { Origin: 'https://evil.test' } })).status).toBe(403);
+    expect((await fetch(`${base}/mcp`, { method: 'POST', headers: { Origin: 'null', Referer: `${base}/login/example` } })).status).toBe(403);
     expect((await fetch(`${base}/mcp?access_token=secret`)).status).toBe(400);
     expect((await fetch(`${base}/mcp`, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401);
   });
