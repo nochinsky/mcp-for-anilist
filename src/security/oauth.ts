@@ -4,14 +4,14 @@ import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationReque
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { InvalidGrantError, InvalidScopeError, InvalidTargetError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { SecretStore, StoredGrant } from './vault.js';
-import { secret } from './vault.js';
-import { hash } from './approvals.js';
+import { secret, hash, equal } from './crypto.js';
 import { AppError } from '../errors.js';
-import { equal } from '../anilist/auth.js';
 import type { Config } from '../config.js';
 
 interface PendingAuth { client: OAuthClientInformationFull; params: AuthorizationParams; expiresAt: number }
 interface Code extends PendingAuth { challenge: string }
+interface SavedPending { clientId: string; params: Omit<AuthorizationParams, 'resource'> & { resource?: string }; expiresAt: number; challenge?: string }
+export interface OAuthState { pending: [string, SavedPending][]; codes: [string, SavedPending][] }
 export const CLIENT_ID = 'anilist-manager-chatgpt';
 export const SCOPES = ['anilist:read', 'anilist:write'];
 export class PersonalOAuth implements OAuthServerProvider {
@@ -29,6 +29,20 @@ export class PersonalOAuth implements OAuthServerProvider {
     this.clientsStore = { getClient: (id: string) => id === CLIENT_ID ? client : undefined };
   }
   checkLogin(key: string): boolean { return equal(key, this.loginKey); }
+  exportState(): OAuthState {
+    const save = (p: PendingAuth | Code): SavedPending => ({ clientId: p.client.client_id, params: { ...p.params, resource: p.params.resource?.href }, expiresAt: p.expiresAt, ...('challenge' in p ? { challenge: p.challenge } : {}) });
+    return { pending: [...this.pending].filter(([,p]) => p.expiresAt > Date.now()).map(([k,p]) => [k, save(p)]), codes: [...this.codes].filter(([,p]) => p.expiresAt > Date.now()).map(([k,p]) => [k, save(p)]) };
+  }
+  restoreState(state?: OAuthState): void {
+    this.pending.clear(); this.codes.clear();
+    const restore = (p: SavedPending): PendingAuth | undefined => {
+      const client = this.clientsStore.getClient(p.clientId);
+      if (!client || p.expiresAt <= Date.now()) return;
+      return { client, expiresAt: p.expiresAt, params: { ...p.params, resource: p.params.resource ? new URL(p.params.resource) : undefined } };
+    };
+    for (const [key,p] of state?.pending || []) { const restored = restore(p); if (restored) this.pending.set(key, restored); }
+    for (const [key,p] of state?.codes || []) { const restored = restore(p); if (restored && p.challenge) this.codes.set(key, { ...restored, challenge: p.challenge }); }
+  }
   private checkResource(resource?: URL): void { if (!resource || resource.href !== this.resource) throw new InvalidTargetError('Use the exact resource from protected resource metadata.'); }
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
     this.checkResource(params.resource);
@@ -81,7 +95,7 @@ export class PersonalOAuth implements OAuthServerProvider {
     await this.store.update(s => {
       const grants = (s.grants || []).filter(g => g.refreshExpiresAt > now && g.resource === this.resource);
       if (replaceHash && !grants.some(g => g.refreshHash === replaceHash)) throw new InvalidGrantError('Refresh token was already used or revoked.');
-      s.grants = [...grants.filter(g => g.refreshHash !== replaceHash), grant];
+      s.grants = [...grants.filter(g => g.refreshHash !== replaceHash), grant].slice(-100);
     });
     return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 3600, scope: scopes.join(' ') };
   }

@@ -1,15 +1,13 @@
 import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import open from 'open';
 import { z } from 'zod';
 import type { SecretStore } from '../security/vault.js';
 import { AppError } from '../errors.js';
+import { equal } from '../security/crypto.js';
+export { equal } from '../security/crypto.js';
 
 export const CALLBACK = 'http://127.0.0.1:8765/callback';
-export function equal(a: string, b: string): boolean {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 export async function exchangeAniListCode(clientId: string, clientSecret: string, code: string, fetcher: typeof fetch = fetch) {
   let response: Response;
   try {

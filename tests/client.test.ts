@@ -51,6 +51,14 @@ describe('AniList client', () => {
     await expect(new AniListClient(memoryStore(secrets()), f).request('mutation Save { SaveMediaListEntry { id } }')).rejects.toMatchObject({ code: 'WRITE_OUTCOME_UNKNOWN' });
     expect(f).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ['You have been manually blocked. Please come to the principal\'s office.', 'UPSTREAM_IP_BLOCKED'],
+    ['The AniList API has been temporarily disabled due to severe stability issues.', 'UPSTREAM_UNAVAILABLE']
+  ])('recognizes provider restrictions without echoing upstream messages', async (message, code) => {
+    const api = vi.fn(async () => Response.json({ errors: [{ status: 403, message }] }, { status: 403 }));
+    await expect(new AniListClient(memoryStore(secrets()), api).request('query Profile { Viewer { id } }')).rejects.toMatchObject({ code });
+    expect(api).toHaveBeenCalledOnce();
+  });
   it('exchanges OAuth codes using exactly the configured loopback redirect', async () => {
     const f = vi.fn(async () => Response.json({ access_token: 'fake', expires_in: 3600, token_type: 'Bearer' }));
     const token = await exchangeAniListCode('123', 'secret-client', 'fake-code', f);

@@ -2,6 +2,8 @@
 
 Use local stdio from the main README unless your harness needs a remote URL. This transport serves the same tools over Streamable HTTP, with separate OAuth protecting all MCP requests. It requires no plugin packaging.
 
+For hosting independently of your computer, use the [Cloudflare deployment guide](cloud.md). That version persists OAuth sessions and approvals in a Durable Object; the local HTTP process described below keeps pending approvals in memory.
+
 These npm script commands are for a source checkout; the default installed command is the simpler stdio server.
 
 1. Save your AniList access token with `npm run setup`, or use ANILIST_ACCESS_TOKEN in the server environment.

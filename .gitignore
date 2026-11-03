@@ -15,3 +15,8 @@ coverage/
 /mcp-config.json
 /*.tgz
 /artifacts/
+.wrangler/
+.dev.vars
+.dev.vars.*
+/cloud-deployment.json
+.netlify/

@@ -18,7 +18,7 @@ try {
       console.log(harnessConfig(process.argv[3] || 'json'));
       break;
     }
-    case '--version': case '-v': console.log('1.0.0'); break;
+    case '--version': case '-v': console.log('1.1.0'); break;
     case '--help': case '-h': case 'help':
       console.log(`AniList MCP server\n\nUsage:\n  anilist-mcp                     Start the stdio MCP server\n  anilist-mcp setup               Verify and save an AniList token (hidden prompt)\n  anilist-mcp connect codex       Register this installation with Codex\n  anilist-mcp connect claude      Register with Claude Code\n  anilist-mcp connect pi          Register with Pi's built-in MCP\n  anilist-mcp config codex        Print Codex TOML for manual setup\n  anilist-mcp config claude       Print Claude Code MCP JSON\n  anilist-mcp config pi           Print Pi MCP JSON\n  anilist-mcp smoke               Test all read tools against your AniList account\n  anilist-mcp smoke --discovery-only   Test MCP startup without an account\n\nANILIST_ACCESS_TOKEN in your harness environment overrides the saved token.\nNo arguments starts the MCP process; stdout contains protocol messages only.`);
       break;

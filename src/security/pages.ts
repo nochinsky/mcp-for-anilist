@@ -1,10 +1,9 @@
 import type { Express, Request, Response } from 'express';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { secret } from './vault.js';
-import { hash, type Approvals } from './approvals.js';
+import { secret, hash, equal } from './crypto.js';
+import type { ApprovalGate } from './approvals.js';
 import { PersonalOAuth } from './oauth.js';
-import { equal } from '../anilist/auth.js';
 
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 function page(res: Response, title: string, body: string) {
@@ -13,11 +12,11 @@ function page(res: Response, title: string, body: string) {
 function cookies(req: Request): Record<string, string> {
   return Object.fromEntries((req.headers.cookie || '').split(';').map(x => x.trim().split('=').slice(0, 2)).filter(p => p.length === 2) as [string, string][]);
 }
-export function installPages(app: Express, oauth: PersonalOAuth, approvals: Approvals) {
+export type PageSessions = Map<string, { keyHash: string; expires: number }>;
+export function installPages(app: Express, oauth: PersonalOAuth, approvals: ApprovalGate, sessions: PageSessions = new Map(), cloud = false) {
   const secure = oauth.config.publicUrl.startsWith('https:');
-  const sessions = new Map<string, { keyHash: string; expires: number }>();
-  const protect = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: 'Too many login attempts. Wait 15 minutes.' });
-  app.use(['/login', '/confirm'], protect, express.urlencoded({ extended: false, limit: '16kb' }));
+  if (!cloud) app.use(['/login', '/confirm'], rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, message: 'Too many login attempts. Wait 15 minutes.' }));
+  app.use(['/login', '/confirm'], express.urlencoded({ extended: false, limit: '16kb' }));
   for (const kind of ['login', 'confirm'] as const) {
     const route = `/${kind}/:id`;
     const context = (id: string) => kind === 'login' ? oauth.getPending(id) : approvals.get(id);
@@ -28,7 +27,7 @@ export function installPages(app: Express, oauth: PersonalOAuth, approvals: Appr
       try { context(id); } catch { res.status(404).send('Expired or unknown request. Return to your MCP harness and request a new preview or login.'); return; }
       const csrf = secret();
       res.cookie(names(id).csrf, csrf, opts);
-      page(res, 'Personal AniList Manager', `<p>Paste your personal login key to review this ${kind === 'login' ? 'connection request' : 'library change'}. Run <code>npm run copy-secret -- login</code> in your project terminal. Never share the key in chat.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="review"><label>Personal login key <input type="password" name="key" required autocomplete="off"></label><button>Review</button></form>`);
+      page(res, 'Personal AniList Manager', `<p>Paste your personal login key to review this ${kind === 'login' ? 'connection request' : 'library change'}. ${cloud ? 'Use the owner login key saved during cloud setup.' : 'Run <code>npm run copy-secret -- login</code> in your project terminal.'} Never share the key in chat.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="review"><label>Personal login key <input type="password" name="key" required autocomplete="off"></label><button>Review</button></form>`);
     });
     app.post(route, (req, res) => {
       const id = String(req.params.id), key = `${kind}:${id}`, n = names(id);

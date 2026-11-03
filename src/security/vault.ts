@@ -14,10 +14,11 @@ export interface Secrets {
   loginKey?: string; mcpClientSecret?: string;
   anilistClientId?: string; anilistClientSecret?: string;
   anilistToken?: { accessToken: string; expiresAt: number };
+  cloudRelayKey?: string;
   grants?: StoredGrant[];
 }
 export interface SecretStore { read(): Promise<Secrets>; update(change: (s: Secrets) => void): Promise<void> }
-export const secret = () => randomBytes(32).toString('base64url');
+export { secret } from './crypto.js';
 export function vaultPath(): string {
   return process.platform === 'win32'
     ? join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'AniListManagerMCP', 'credentials.dpapi')

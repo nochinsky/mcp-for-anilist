@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { AppError } from '../errors.js';
 import type { Prepared } from '../anilist/service.js';
 
-export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+import { hash } from './crypto.js';
+export { hash } from './crypto.js';
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k,v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
@@ -17,9 +18,19 @@ export function summarize(plans: Prepared[]) {
     requested_changes: p.patch, warning: p.kind === 'remove' ? 'Permanently removes the list entry, score, progress and notes.' : 'Only the requested fields will be submitted. AniList may apply its own server-side rules.' }));
 }
 export interface Approval { id: string; owner: string; tool: string; digest: string; preview: unknown; expiresAt: number; approved: boolean }
+export type ApprovalResult = { ready: true } | Record<string, unknown>;
+export interface ApprovalGate {
+  readonly mode: 'browser' | 'harness';
+  get(id: string): Approval;
+  approve(id: string): void;
+  deny(id: string): void;
+  authorize(tool: string, owner: string, plans: Prepared[], id?: string, confirmed?: boolean, dryRun?: boolean): ApprovalResult | Promise<ApprovalResult>;
+}
 export class Approvals {
   private pending = new Map<string, Approval>();
-  constructor(private publicUrl: string, private now: () => number = Date.now, readonly mode: 'browser' | 'harness' = 'browser') {}
+  constructor(private publicUrl: string, private now: () => number = Date.now, readonly mode: 'browser' | 'harness' = 'browser', private maxPending = 100) {}
+  exportState(): Approval[] { return [...this.pending.values()].filter(p => p.expiresAt > this.now()); }
+  restoreState(values: Approval[] = []): void { this.pending = new Map(values.filter(p => p.expiresAt > this.now()).map(p => [p.id, p])); }
   get(id: string): Approval {
     const p = this.pending.get(id);
     if (!p || p.expiresAt <= this.now()) { this.pending.delete(id); throw new AppError('APPROVAL_EXPIRED', 'Preview expired or unavailable. Request a new preview.'); }
@@ -45,7 +56,7 @@ export class Approvals {
     }
     if (!id) {
       for (const [key, p] of this.pending) if (p.expiresAt <= this.now()) this.pending.delete(key);
-      if (this.pending.size >= 100) throw new AppError('TOO_MANY_PREVIEWS', 'Too many pending previews. Wait ten minutes before trying again.');
+      if (this.pending.size >= this.maxPending) throw new AppError('TOO_MANY_PREVIEWS', 'Too many pending previews. Approve/cancel outstanding previews or wait ten minutes before trying again.');
       const newId = randomBytes(16).toString('hex');
       const record: Approval = { id: newId, owner, tool, digest, preview: summarize(plans), expiresAt: this.now() + 600_000, approved: false };
       this.pending.set(newId, record);

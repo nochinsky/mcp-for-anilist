@@ -27,3 +27,17 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:package
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run cloud:check
+      - run: npm run relay:check
+      - run: npm run cloud:test
+      - run: npm run cloud:build

@@ -7,19 +7,20 @@ import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middlew
 import type { Config } from './config.js';
 import type { SecretStore } from './security/vault.js';
 import { PersonalOAuth, SCOPES } from './security/oauth.js';
-import { Approvals } from './security/approvals.js';
-import { installPages } from './security/pages.js';
+import { Approvals, type ApprovalGate } from './security/approvals.js';
+import { installPages, type PageSessions } from './security/pages.js';
 import { AniListClient } from './anilist/client.js';
 import { AniListService } from './anilist/service.js';
 import { resolveTokenStore } from './anilist/token.js';
 import { buildMcpServer } from './mcp.js';
 import { AppError } from './errors.js';
 
-export async function createApp(config: Config, store: SecretStore, service = new AniListService(new AniListClient(resolveTokenStore(store)))) {
+export interface AppRuntime { oauth?: PersonalOAuth; approvals?: ApprovalGate; sessions?: PageSessions; cloud?: boolean }
+export async function createApp(config: Config, store: SecretStore, service = new AniListService(new AniListClient(resolveTokenStore(store))), runtime: AppRuntime = {}) {
   const secrets = await store.read();
   if (!secrets.loginKey || !secrets.mcpClientSecret) throw new AppError('SETUP_REQUIRED', 'Run npm run setup:oauth -- --generate-only before starting the HTTP server.');
-  const oauth = new PersonalOAuth(config, store, secrets.loginKey, secrets.mcpClientSecret);
-  const approvals = new Approvals(config.publicUrl);
+  const oauth = runtime.oauth || new PersonalOAuth(config, store, secrets.loginKey, secrets.mcpClientSecret);
+  const approvals = runtime.approvals || new Approvals(config.publicUrl);
   const publicHost = new URL(config.publicUrl).hostname;
   const app = createMcpExpressApp({ host: '127.0.0.1', allowedHosts: ['127.0.0.1', 'localhost', publicHost] });
   app.disable('x-powered-by');
@@ -43,8 +44,11 @@ export async function createApp(config: Config, store: SecretStore, service = ne
     if (Object.keys(req.query).some(k => ['access_token', 'client_secret', 'token', 'key'].includes(k))) { res.status(400).send('Credentials in URLs are prohibited.'); return; }
     next();
   });
-  app.use(rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: true, legacyHeaders: false, validate: { xForwardedForHeader: false }, message: 'Too many requests. Retry later.' }));
-  const options = { provider: oauth, issuerUrl: new URL(config.publicUrl), resourceServerUrl: new URL(oauth.resource), scopesSupported: SCOPES, resourceName: 'Personal AniList library' };
+  if (!runtime.cloud) app.use(rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: true, legacyHeaders: false, validate: { xForwardedForHeader: false }, message: 'Too many requests. Retry later.' }));
+  // The cloud Durable Object applies durable rate limits. Node memory-store
+  // cleanup timers would unnecessarily keep a Durable Object active.
+  const cloudLimits = runtime.cloud ? { authorizationOptions: { rateLimit: false as const }, tokenOptions: { rateLimit: false as const }, revocationOptions: { rateLimit: false as const } } : {};
+  const options = { provider: oauth, issuerUrl: new URL(config.publicUrl), resourceServerUrl: new URL(oauth.resource), scopesSupported: SCOPES, resourceName: 'Personal AniList library', ...cloudLimits };
   const metadata = { ...createOAuthMetadata(options), authorization_response_iss_parameter_supported: true };
   app.get('/.well-known/oauth-authorization-server', (_req, res) => res.json(metadata));
   // SDK returns early validation errors directly/with redirects. Add RFC 9207 issuer to all authorization redirects.
@@ -60,7 +64,7 @@ export async function createApp(config: Config, store: SecretStore, service = ne
     next();
   });
   app.use(mcpAuthRouter(options));
-  installPages(app, oauth, approvals);
+  installPages(app, oauth, approvals, runtime.sessions, runtime.cloud);
   app.get('/health', (_req, res) => res.json({ status: 'ok', transport: 'streamable-http', mcpAuthRequired: true }));
   app.use('/mcp', requireBearerAuth({ verifier: oauth, requiredScopes: ['anilist:read'], expectedResource: new URL(oauth.resource), resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL(oauth.resource)) }));
   app.post('/mcp', express.json({ limit: '256kb' }), async (req, res) => {

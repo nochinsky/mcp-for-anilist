@@ -4,12 +4,14 @@
 
 Manage your AniList anime and manga library through a standard MCP server. Works with compatible AI harnesses independently of the model provider. Local stdio is the default; no hosted service, plugin registration or database is needed.
 
+**Want it to run while your computer is off?** Deploy the same server to your free Cloudflare account and connect its HTTPS URL to ChatGPT or another remote MCP harness. Follow the [cloud hosting and ChatGPT setup guide](docs/cloud.md). No npm publication is required.
+
 ## Install and connect
 
 Requires **Node.js 22.19+**. Install the compiled GitHub release with npm:
 
 ```sh
-npm install --global https://github.com/nochinsky/anilist-manager-mcp/releases/download/v1.0.0/anilist-manager-mcp-1.0.0.tgz
+npm install --global https://github.com/nochinsky/anilist-manager-mcp/releases/download/v1.1.0/anilist-manager-mcp-1.1.0.tgz
 anilist-mcp setup
 ```
 
@@ -39,7 +41,7 @@ If the command is not found after global installation, reopen your terminal and 
 Install directly from the tagged GitHub source (requires Git and allows the build hook):
 
 ```sh
-npm install --global github:nochinsky/anilist-manager-mcp#v1.0.0
+npm install --global github:nochinsky/anilist-manager-mcp#v1.1.0
 ```
 
 Or develop from a checkout:
@@ -167,6 +169,6 @@ npm run inspector
 
 The suite blocks external requests and tests all tools, OAuth/HTTP protections, token import, vault storage, validation, confirmations and partial failures. A real stdio subprocess uses a test-only mocked AniList endpoint. The package check installs the actual release tarball in a clean directory with lifecycle scripts disabled, then verifies CLI/configuration and real MCP discovery. CI runs Node 22/24 on Windows, Linux and macOS.
 
-Live public anime/manga searches and details have been checked successfully. Automated writes use mocks. Real personal-account reads and writes require each user's token; no live account mutations were made during development. Host setup commands follow official documentation; no claim is made that every LLM or harness version has been tested.
+Live public anime/manga searches and details have been checked successfully. The hosted deployment has also passed all nine real account read tools through HTTPS OAuth and the official MCP client. Automated writes use mocks; no live account mutations were made during development. Other users must supply their own token. Host setup commands follow official documentation; no claim is made that every LLM or harness version has been tested.
 
 See [release maintenance](docs/releasing.md) for packaging and optional future npm publication. The project uses TypeScript, native fetch, Zod and the official `@modelcontextprotocol/sdk` 1.x package. License: MIT.
