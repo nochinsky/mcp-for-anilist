@@ -15,7 +15,9 @@ messages, follows and the forum.
 go install github.com/nochinsky/mcp-for-anilist/cmd/mcp-for-anilist@latest
 ```
 
-This needs Go 1.24 or later. Without Go, download a binary from
+This needs Go 1.24 or later, and puts the program in `~/go/bin`. If `mcp-for-anilist help`
+then says "command not found", add that folder to your `PATH`: for bash,
+`echo 'export PATH="$PATH:$HOME/go/bin"' >> ~/.bashrc`, then open a new terminal. Without Go, download a binary from
 [Releases](https://github.com/nochinsky/mcp-for-anilist/releases) and put it on your `PATH`.
 On macOS, run `xattr -d com.apple.quarantine mcp-for-anilist` once.
 
