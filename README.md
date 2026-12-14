@@ -2,36 +2,30 @@
 
 [![CI](https://github.com/nochinsky/anilist-manager-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nochinsky/anilist-manager-mcp/actions/workflows/ci.yml)
 
-An unofficial [MCP](https://modelcontextprotocol.io) server for [AniList](https://anilist.co):
-ask your AI harness what you're watching, what to read next, or to mark an episode watched.
+An [MCP](https://modelcontextprotocol.io) server for [AniList](https://anilist.co). It lets
+Claude Code, Codex, Pi or any other MCP client read and edit your anime and manga list.
 
-- **One small program.** A static binary, standard library only. Your harness starts it and
-  talks to it over stdin and stdout; it opens no port.
-- **Six tools, compact answers.** A list page of 100 entries is about 6,000 characters, so it
-  leaves room in a model's context for the conversation.
-- **Careful with your list.** Changes touch only the fields asked for and return the entry before
-  and after. Deleting is marked destructive, so harnesses ask you first.
+It covers your list (entries, scores, custom lists, favourites, reviews) and browsing (search,
+details, the airing schedule, other users' lists). It leaves out the social side: activity,
+messages, follows and the forum.
 
 ## Install
-
-With Go 1.24 or later:
 
 ```sh
 go install github.com/nochinsky/anilist-manager-mcp/cmd/anilist-mcp@latest
 ```
 
-This puts `anilist-mcp` in `~/go/bin` (or `$GOBIN`); make sure that's on your `PATH`.
+This needs Go 1.24 or later. Without Go, download a binary from
+[Releases](https://github.com/nochinsky/anilist-manager-mcp/releases) and put it on your `PATH`.
+On macOS, run `xattr -d com.apple.quarantine anilist-mcp` once.
 
 ## Sign in
 
-anilist-mcp needs an AniList access token, read from `$ANILIST_TOKEN` or else from a file
-(`~/.config/anilist-mcp/token` on Linux; `anilist-mcp help` shows where on your system).
-
 1. In AniList's [developer settings](https://anilist.co/settings/developer), create an
-   application with any name and the redirect URL `https://anilist.co/api/v2/oauth/pin`.
+   application. Any name works; set the redirect URL to `https://anilist.co/api/v2/oauth/pin`.
 2. Open `https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_CLIENT_ID&response_type=token`
-   and approve. AniList shows your token.
-3. Save it where only you can read it, then check it:
+   and approve. AniList shows you a token.
+3. Save the token and check it:
 
 ```sh
 mkdir -p ~/.config/anilist-mcp && (umask 077 && cat > ~/.config/anilist-mcp/token)
@@ -39,72 +33,64 @@ mkdir -p ~/.config/anilist-mcp && (umask 077 && cat > ~/.config/anilist-mcp/toke
 anilist-mcp whoami
 ```
 
-Tokens last a year (`whoami` says until when). When one expires, make a new one the same way.
+You can also set `ANILIST_TOKEN` instead. `anilist-mcp help` shows where the file goes on macOS
+and Windows. Tokens last a year.
 
-## Connect your harness
+## Add it to your client
 
 ```sh
-claude mcp add --scope user anilist -- anilist-mcp   # Claude Code
-codex mcp add anilist -- anilist-mcp                 # Codex
-pi mcp add anilist -- anilist-mcp                    # Pi
+claude mcp add --scope user anilist -- anilist-mcp
+codex mcp add anilist -- anilist-mcp
+pi mcp add anilist -- anilist-mcp
 ```
 
-Any other MCP client takes the usual JSON:
+Other clients:
 
 ```json
 { "mcpServers": { "anilist": { "command": "anilist-mcp" } } }
 ```
 
-Use the full path (`command -v anilist-mcp`) if the client doesn't see your shell's `PATH`.
-Then ask: *"What am I watching on AniList right now?"*
+If the client can't find it, use the full path from `command -v anilist-mcp`.
 
 ## Tools
 
-| Tool | |
+| Tool | What it does |
 |---|---|
-| `anilist_profile` | Your name, score format, and anime and manga statistics: counts, mean scores, top genres and tags |
-| `anilist_library` | Your anime or manga list, 100 entries a page, grouped by status: progress, score, dates, notes |
-| `anilist_search` | Find titles by name, or browse by genre, year and format; can leave out what's already on your list |
-| `anilist_details` | One title in full: episodes or chapters, studio, tags, next episode, description, sequels and prequels, recommendations |
-| `anilist_save` | Add a title, or change its status, progress, volumes, score, rewatches, notes, privacy or dates |
-| `anilist_remove` | Delete a title from your list (marked destructive) |
+| `anilist_profile` | Score format, custom lists, favourites and stats |
+| `anilist_library` | A list, 100 entries a page, by status or custom list |
+| `anilist_search` | Anime, manga, characters, staff and studios |
+| `anilist_details` | One title, character, staff member, studio or review |
+| `anilist_schedule` | Episodes airing in the next few days |
+| `anilist_save` | Add a title or change its entry, for up to 50 titles at once |
+| `anilist_favourite` | Add, remove or reorder favourites |
+| `anilist_review` | Write or edit a review |
+| `anilist_vote` | Vote on a review or a recommendation |
+| `anilist_remove` | Delete entries, a review or a custom list |
 
-Things to ask: *"I finished Frieren, give it a 9"*, *"Which of my paused anime are closest to
-done?"*, *"Recommend three manga like my top-rated ones that aren't on my list."*
+The profile and list tools default to your own account; give them a user name to read someone
+else's.
 
-## How it treats your list
+## Notes
 
-- `anilist_save` sends only the fields given, never nulls for the rest. It refuses what can't
-  be meant: progress past the last episode, a score that doesn't fit your score format (it never
-  converts one), volumes for an anime, adding a title without a status. Its answer has the entry
-  before and after, and the old notes when they were replaced, so any change can be undone.
-- `anilist_remove` answers with everything the entry had.
-- Read tools are marked read-only, `anilist_save` as a write and `anilist_remove` as
-  destructive (tool annotations), so a harness can ask you before changes.
-- A write whose answer is lost (network trouble, an AniList error) is never retried: you're told
-  it may or may not have happened, so the model reads the entry first.
-- Requests go one at a time and follow AniList's rate limit (30 to 90 a minute): when it's used
-  up, the next request waits for it, up to about a minute.
-- Your list includes entries you hid from the status lists (kept in custom lists only).
-- The token is sent only to `graphql.anilist.co` (redirects aren't followed) and is never logged
-  or shown.
+- Every change replies with what was there before, so it can be undone.
+- Read tools are marked read-only and the rest destructive, so your client can ask before a
+  change.
+- List scores use your own score format and are never converted.
+- AniList allows 30 to 90 requests a minute. When the limit is hit, the server waits up to 40
+  seconds, then gives up and says when to try again.
+- The token is only ever sent to `graphql.anilist.co`.
 
 ## Development
 
 ```sh
-go test ./...                         # no network
+go test ./...
 go vet ./... && gofmt -l .
-go run ./cmd/anilist-mcp whoami       # with your token
 ```
 
-`internal/mcp` is the protocol: JSON-RPC lines over stdio, tools only. It speaks MCP 2026-07-28
-(stateless, with `server/discover`) and the earlier handshake versions back to 2024-11-05, so
-current and older harnesses both work. `internal/anilist` is the GraphQL client and the tools.
-Standard library only.
+Standard library only. `internal/mcp` is the protocol (MCP 2026-07-28, and the older versions
+back to 2024-11-05); `internal/anilist` is the AniList client and the tools.
 
-This project is not affiliated with AniList. It follows the
-[AniList API terms](https://docs.anilist.co/guide/terms-of-use): free, non-commercial, no data
-kept.
+Not affiliated with AniList. Use follows the [AniList API terms](https://docs.anilist.co/guide/terms-of-use).
 
 ## License
 

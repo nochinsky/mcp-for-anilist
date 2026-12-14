@@ -3,7 +3,6 @@ package anilist
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -17,66 +16,118 @@ func tool(a *AniList, name string) func(string) (string, error) {
 	panic(name)
 }
 
-func TestToolArguments(t *testing.T) {
-	a, f := backend(t, map[string]string{
-		"Entry": `{"Media": {` + frieren + `, "mediaListEntry": {"id": 99, "userId": 7, "status": "CURRENT"}}}`,
-		"Save":  `{"SaveMediaListEntry": {"id": 99, "userId": 7, "status": "PAUSED"}}`,
-	})
-	save := tool(a, "anilist_save")
-	for args, problem := range map[string]string{
-		`{"media_id": 1, "progres": 3}`:           `unknown field "progres"`,
-		`{"status": "PAUSED"}`:                    "media_id is required",
-		`{"media_id": 1, "status": "WATCHING"}`:   "status must be one of CURRENT, REPEATING",
-		`{"media_id": 1, "started": "yesterday"}`: "started must be YYYY-MM-DD",
-		`{"media_id": 1, "progress": "3"}`:        "invalid arguments",
-		`{"media_id": 1, "completed": "2024-13"}`: "completed must be",
-	} {
-		if _, err := save(args); err == nil || !strings.Contains(err.Error(), problem) {
+// refuses checks that each of these arguments is refused, before anything is sent.
+func refuses(t *testing.T, f *fakeAniList, run func(string) (string, error), cases map[string]string) {
+	t.Helper()
+	for args, problem := range cases {
+		before := len(f.ops())
+		if _, err := run(args); err == nil || !strings.Contains(err.Error(), problem) {
 			t.Errorf("%s: %v, want %q", args, err, problem)
 		}
+		if ops := f.ops(); len(ops) != before {
+			t.Errorf("%s sent %v", args, ops[before:])
+		}
 	}
-	if _, err := save(`{"media_id": 154587, "status": "paused", "started": "2024-03", "completed": ""}`); err != nil {
+}
+
+func TestToolArguments(t *testing.T) {
+	a, f := backend(t, map[string]string{
+		"Entries": entries(`{` + frieren + `, "mediaListEntry": {"id": 99, "userId": 7, "status": "CURRENT"}}`),
+		"Save":    `{"SaveMediaListEntry": {"id": 99, "userId": 7, "status": "PAUSED"}}`,
+	})
+	save := tool(a, "anilist_save")
+	refuses(t, f, save, map[string]string{
+		`{"media_id": 1, "progres": 3}`:                  `unknown field "progres"`,
+		`{"status": "PAUSED"}`:                           "media_id is required",
+		`{"media_id": 1, "media_ids": [2]}`:              "give media_id or media_ids, not both",
+		`{"media_ids": [2, 2], "status": "PAUSED"}`:      "each given once",
+		`{"media_ids": [], "status": "PAUSED"}`:          "media_ids takes 1 to 50 IDs",
+		`{"media_id": 1, "status": "WATCHING"}`:          "status must be one of CURRENT, REPEATING",
+		`{"media_id": 1, "started": "yesterday"}`:        "started must be YYYY-MM-DD",
+		`{"media_id": 1, "progress": "3"}`:               "invalid arguments",
+		`{"media_id": 1, "completed": "2024-13"}`:        "completed must be",
+		`{"media_id": 1, "custom_lists": "Comfy"}`:       "invalid arguments",
+		`{"media_id": 1, "advanced_scores": {"a": "b"}}`: "invalid arguments",
+	})
+	_, err := save(`{"media_id": 154587, "status": "paused", "started": "2024-03", "completed": ""}`)
+	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"id": 99.0, "status": "PAUSED",
-		"startedAt":   map[string]any{"year": 2024.0, "month": 3.0, "day": nil},
-		"completedAt": map[string]any{"year": nil, "month": nil, "day": nil}}
-	if got := f.last().Vars; !reflect.DeepEqual(got, want) {
-		t.Errorf("vars %v", got)
-	}
+	wantVars(t, f.last(), map[string]any{"completedAt": map[string]any{"day": nil, "month": nil, "year": nil}, "id": 99,
+		"startedAt": map[string]any{"day": nil, "month": 3, "year": 2024}, "status": "PAUSED"})
+
+	refuses(t, f, tool(a, "anilist_details"), map[string]string{
+		`{}`:                             "give one of character_id, media_id, review_id, staff_id, studio_id",
+		`{"media_id": 1, "staff_id": 2}`: "give only one of character_id, media_id, review_id, staff_id, studio_id, not media_id and staff_id",
+	})
+	refuses(t, f, tool(a, "anilist_remove"), map[string]string{
+		`{}`:                                     "give one of custom_list, media_id, media_ids, review_id",
+		`{"media_id": 1, "review_id": 2}`:        "give only one of",
+		`{"custom_list": "Comfy"}`:               "custom_list needs type",
+		`{"review_id": 2, "type": "ANIME"}`:      "type goes with custom_list",
+		`{"custom_list": "Comfy", "type": "TV"}`: "type must be one of ANIME, MANGA",
+	})
+	refuses(t, f, tool(a, "anilist_favourite"), map[string]string{
+		`{"id": 5, "favourite": true}`:                                    "type is required",
+		`{"type": "CHARACTER", "id": 5}`:                                  "give id and favourite",
+		`{"type": "CHARACTER", "id": 5, "favourite": true, "order": [5]}`: "give either id and favourite, or order",
+		`{"type": "USER", "id": 5, "favourite": true}`:                    "type must be one of ANIME, MANGA, CHARACTER, STAFF, STUDIO",
+	})
+	refuses(t, f, tool(a, "anilist_vote"), map[string]string{
+		`{"vote": "yes", "review_id": 1}`: "vote must be one of up, down, none",
+		`{"vote": "up"}`:                  "give either review_id, or media_id and recommended_id",
+		`{"vote": "up", "media_id": 1}`:   "give either review_id",
+		`{"vote": "up", "review_id": 1, "media_id": 2, "recommended_id": 3}`: "give either review_id",
+	})
+	refuses(t, f, tool(a, "anilist_review"), map[string]string{
+		`{"summary": "x"}`:              "media_id is required",
+		`{"media_id": 1}`:               "nothing to change",
+		`{"media_id": 1, "score": 101}`: "a review's score is 0-100",
+	})
+	refuses(t, f, tool(a, "anilist_schedule"), map[string]string{`{"days": 8}`: "days is 1-7"})
+	refuses(t, f, tool(a, "anilist_library"), map[string]string{`{}`: "type is required"})
 }
 
 func TestSearchArguments(t *testing.T) {
 	a, f := backend(t, map[string]string{"Search": `{"Page": {"pageInfo": {"hasNextPage": false}, "media": []}}`})
 	search := tool(a, "anilist_search")
-	if _, err := search(`{"type": "anime", "sort": "match"}`); err == nil || !strings.Contains(err.Error(), "needs a query") {
-		t.Errorf("match without a query: %v", err)
-	}
+	refuses(t, f, search, map[string]string{
+		`{"type": "anime", "sort": "match"}`:            "needs a query",
+		`{"type": "staff", "query": "x", "year": 2020}`: "genre, year, format, not_on_list and sort are for anime and manga, not STAFF",
+		`{"query": "x"}`: "type is required",
+	})
 	out, err := search(`{"type": "anime", "genre": "Drama", "year": 2023, "not_on_list": true}`)
-	if err != nil || out != "Nothing found." {
-		t.Fatalf("%q %v", out, err)
-	}
-	want := map[string]any{"type": "ANIME", "page": 1.0, "sort": []any{"POPULARITY_DESC"}, "genre": "Drama", "year": "2023%", "onList": false}
-	if got := f.last().Vars; !reflect.DeepEqual(got, want) {
-		t.Errorf("vars %v", got)
-	}
+	want(t, out, err, "Nothing found.")
+	wantVars(t, f.last(), map[string]any{"genre": "Drama", "onList": false, "page": 1, "sort": []string{"POPULARITY_DESC"},
+		"type": "ANIME", "year": "2023%"})
 	if _, err := search(`{"type": "anime", "query": "frieren"}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.last().Vars["sort"]; !reflect.DeepEqual(got, []any{"SEARCH_MATCH"}) {
+	if got := f.last().Vars["sort"]; len(got.([]any)) != 1 || got.([]any)[0] != "SEARCH_MATCH" {
 		t.Errorf("a query sorts by match: %v", got)
 	}
 }
 
 func TestAnnotations(t *testing.T) {
-	for _, tool := range New(nil).Tools() {
-		writes := tool.Name == "anilist_save" || tool.Name == "anilist_remove"
-		if tool.Annotations.ReadOnly == writes || tool.Annotations.Destructive != (tool.Name == "anilist_remove") {
-			t.Errorf("%s: %+v", tool.Name, tool.Annotations)
+	readOnly := map[string]bool{"anilist_profile": true, "anilist_library": true, "anilist_search": true,
+		"anilist_details": true, "anilist_schedule": true}
+	tools := New(nil).Tools()
+	if len(tools) != 10 {
+		t.Errorf("%d tools", len(tools))
+	}
+	for _, tool := range tools {
+		a := tool.Annotations
+		if a.ReadOnly != readOnly[tool.Name] || a.Destructive == a.ReadOnly || !a.OpenWorld {
+			t.Errorf("%s: %+v", tool.Name, a)
 		}
-		var schema map[string]any
-		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil || schema["type"] != "object" {
-			t.Errorf("%s: schema %v", tool.Name, err)
+		var schema struct {
+			Type                 string
+			Properties           map[string]any
+			AdditionalProperties *bool
+		}
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil || schema.Type != "object" ||
+			schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+			t.Errorf("%s: schema %s %v", tool.Name, tool.InputSchema, err)
 		}
 	}
 }

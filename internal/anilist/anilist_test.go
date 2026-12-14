@@ -14,11 +14,13 @@ import (
 	"time"
 )
 
-// fakeAniList answers GraphQL requests by operation name ("Viewer", "Save", ...).
+// fakeAniList answers GraphQL requests by operation name ("Viewer", "Save", ...): from queue
+// first, one answer a request, then from answers.
 type fakeAniList struct {
 	t       *testing.T
 	answers map[string]string // operation → JSON data
 	mu      sync.Mutex
+	queue   map[string][]string
 	calls   []request
 }
 
@@ -39,8 +41,12 @@ func (f *fakeAniList) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op := operation.FindStringSubmatch(body.Query)[1]
 	f.mu.Lock()
 	f.calls = append(f.calls, request{op, body.Query, body.Variables, r.Header})
-	f.mu.Unlock()
 	data, ok := f.answers[op]
+	if q := f.queue[op]; len(q) > 0 {
+		data, ok = q[0], true
+		f.queue[op] = q[1:]
+	}
+	f.mu.Unlock()
 	if !ok {
 		f.t.Errorf("unexpected %s", op)
 		data = `null`
@@ -69,12 +75,41 @@ func (f *fakeAniList) last() request {
 	return f.calls[len(f.calls)-1]
 }
 
-const viewer = `{"Viewer": {"id": 7, "name": "kim", "siteUrl": "https://anilist.co/user/kim", "mediaListOptions": {"scoreFormat": "POINT_10_DECIMAL"}}}`
+// call is the last request of an operation.
+func (f *fakeAniList) call(op string) request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if f.calls[i].Op == op {
+			return f.calls[i]
+		}
+	}
+	f.t.Fatalf("no %s request", op)
+	return request{}
+}
+
+// kim scores out of 10 with a decimal, has two custom anime lists and three advanced scoring
+// categories for anime.
+const kimLists = `{"scoreFormat": "POINT_10_DECIMAL",
+	"animeList": {"customLists": ["Comfy", "Rewatch"], "advancedScoring": ["Story", "Characters", "Visuals"],
+		"advancedScoringEnabled": true, "sectionOrder": ["Watching", "Comfy", "Rewatch"], "splitCompletedSectionByFormat": false},
+	"mangaList": {"customLists": [], "advancedScoring": [], "advancedScoringEnabled": false}}`
+
+const kim = `{"id": 7, "name": "kim", "siteUrl": "https://anilist.co/user/kim", "mediaListOptions": ` + kimLists + `}`
+
+const viewer = `{"Viewer": ` + kim + `}`
 
 const frieren = `"id": 154587, "type": "ANIME", "format": "TV", "title": {"userPreferred": "Sousou no Frieren"}, "seasonYear": 2023, "episodes": 28`
 
+const bebop = `"id": 1, "type": "ANIME", "format": "TV", "title": {"userPreferred": "Cowboy Bebop"}, "seasonYear": 1998, "episodes": 26`
+
+// entries answers the Entries lookup: kim, and these media with their entries.
+func entries(media ...string) string {
+	return `{"Viewer": ` + kim + `, "Page": {"media": [` + strings.Join(media, ", ") + `]}}`
+}
+
 func backend(t *testing.T, answers map[string]string) (*AniList, *fakeAniList) {
-	f := &fakeAniList{t: t, answers: map[string]string{"Viewer": viewer}}
+	f := &fakeAniList{t: t, answers: map[string]string{"Viewer": viewer}, queue: map[string][]string{}}
 	for k, v := range answers {
 		f.answers[k] = v
 	}
@@ -85,98 +120,219 @@ func backend(t *testing.T, answers map[string]string) (*AniList, *fakeAniList) {
 	return New(c), f
 }
 
-func TestSaveSendsOnlyTheGivenFields(t *testing.T) {
-	a, f := backend(t, map[string]string{
-		"Entry": `{"Media": {` + frieren + `, "mediaListEntry": {"id": 99, "userId": 7, "status": "CURRENT", "progress": 11, "score": 9, "notes": "old notes"}}}`,
-		"Save":  `{"SaveMediaListEntry": {"id": 99, "userId": 7, "status": "COMPLETED", "progress": 28, "score": 9.5, "notes": "new"}}`,
-	})
-	status, progress, score, notes := "COMPLETED", 28, 9.5, "new"
-	out, err := a.Save(context.Background(), 154587, Changes{Status: &status, Progress: &progress, Score: &score, Notes: &notes,
-		Completed: &Date{2026, 12, 14}})
+func want(t *testing.T, got string, err error, want string) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Saved Sousou no Frieren (154587).\n" +
-		"before: CURRENT · ep 11/28 · 9/10 · notes: \"old notes\"\n" +
-		"after:  COMPLETED · ep 28/28 · 9.5/10 · notes: \"new\"\n" +
-		"previous notes: \"old notes\""
-	if out != want {
-		t.Errorf("got\n%s\nwant\n%s", out, want)
-	}
-	save := f.last()
-	wantVars := map[string]any{"id": 99.0, "status": "COMPLETED", "progress": 28.0, "score": 9.5, "notes": "new",
-		"completedAt": map[string]any{"year": 2026.0, "month": 12.0, "day": 14.0}}
-	if !reflect.DeepEqual(save.Vars, wantVars) {
-		t.Errorf("vars %v", save.Vars)
-	}
-	params := strings.SplitN(save.Query, "{", 2)[0]
-	for _, absent := range []string{"repeat", "private", "startedAt", "progressVolumes"} {
-		if strings.Contains(params, absent) {
-			t.Errorf("%s was not given but is in the mutation: %s", absent, params)
-		}
-	}
-	if h := save.Header; h.Get("Authorization") != "Bearer secret-token" || h.Get("User-Agent") != "test-agent" {
-		t.Errorf("headers %v", h)
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 
-func TestSaveAddsWithAStatus(t *testing.T) {
-	a, f := backend(t, map[string]string{
-		"Entry": `{"Media": {` + frieren + `, "mediaListEntry": null}}`,
-		"Save":  `{"SaveMediaListEntry": {"id": 5, "userId": 7, "status": "PLANNING"}}`,
-	})
-	if _, err := a.Save(context.Background(), 154587, Changes{Repeat: new(int)}); err == nil ||
-		!strings.Contains(err.Error(), "give a status to add it") {
-		t.Errorf("adding without a status: %v", err)
-	}
-	status := "PLANNING"
-	out, err := a.Save(context.Background(), 154587, Changes{Status: &status})
-	if err != nil || out != "Added Sousou no Frieren (154587) to the user's anime list: PLANNING" {
-		t.Errorf("%q %v", out, err)
-	}
-	if v := f.last().Vars; v["mediaId"] != 154587.0 || v["id"] != nil {
-		t.Errorf("a new entry is added by its media ID: %v", v)
-	}
-	if ops := f.ops(); !reflect.DeepEqual(ops, []string{"Viewer", "Entry", "Entry", "Save"}) {
-		t.Errorf("requests %v (the viewer is remembered)", ops)
+func wantError(t *testing.T, err error, problem string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), problem) {
+		t.Errorf("error %v, want %q", err, problem)
 	}
 }
 
-func TestSaveRefusesWhatCantBeMeant(t *testing.T) {
-	a, f := backend(t, map[string]string{
-		"Entry": `{"Media": {` + frieren + `, "mediaListEntry": {"id": 99, "userId": 7, "status": "CURRENT", "progress": 3}}}`,
-	})
-	n := func(v int) *int { return &v }
-	s := func(v float64) *float64 { return &v }
-	for _, c := range []struct {
-		changes Changes
-		problem string
-	}{
-		{Changes{}, "nothing to change"},
-		{Changes{Progress: n(29)}, "more than the 28 episodes"},
-		{Changes{Progress: n(-1)}, "can't be negative"},
-		{Changes{Volumes: n(2)}, "volumes are for manga"},
-		{Changes{Score: s(8.55)}, "doesn't fit the user's score format POINT_10_DECIMAL"},
-		{Changes{Score: s(11)}, "doesn't fit"},
+func wantVars(t *testing.T, r request, vars map[string]any) {
+	t.Helper()
+	got, _ := json.Marshal(r.Vars)
+	wanted, _ := json.Marshal(vars)
+	if string(got) != string(wanted) {
+		t.Errorf("%s vars\n%s\nwant\n%s", r.Op, got, wanted)
+	}
+}
+
+func TestLists(t *testing.T) {
+	var e Entry
+	if err := json.Unmarshal([]byte(`{"customLists": [{"name": "B", "enabled": true}, {"name": "A", "enabled": false}],
+		"advancedScores": {"Story": 8}}`), &e); err != nil || !reflect.DeepEqual(e.CustomLists, Lists{"B"}) || e.AdvancedScores["Story"] != 8 {
+		t.Errorf("array: %v %v %v", e.CustomLists, e.AdvancedScores, err)
+	}
+	e = Entry{}
+	if err := json.Unmarshal([]byte(`{"customLists": {"Z": true, "A": true, "M": false}, "advancedScores": []}`), &e); err != nil ||
+		!reflect.DeepEqual(e.CustomLists, Lists{"A", "Z"}) || e.AdvancedScores != nil {
+		t.Errorf("object: %v %v %v", e.CustomLists, e.AdvancedScores, err)
+	}
+	e = Entry{}
+	if err := json.Unmarshal([]byte(`{"customLists": null, "advancedScores": null}`), &e); err != nil || e.CustomLists != nil {
+		t.Errorf("null: %v %v", e.CustomLists, err)
+	}
+}
+
+func TestLibrary(t *testing.T) {
+	a, f := backend(t, map[string]string{"Library": `{"MediaListCollection": {"hasNextChunk": true,
+		"user": {"name": "kim", "mediaListOptions": {"scoreFormat": "POINT_10_DECIMAL", "animeList": {"customLists": ["Comfy"]}}},
+		"lists": [
+		{"name": "Watching", "isCustomList": false, "entries": [
+			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
+			{"id": 2, "status": "CURRENT", "progress": 30, "progressVolumes": 3, "media": {"id": 30002, "type": "MANGA", "format": "MANGA", "title": {"userPreferred": "Berserk"}, "startDate": {"year": 1989}, "volumes": 42}}]},
+		{"name": "Comfy", "isCustomList": true, "entries": [
+			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
+			{"id": 4, "status": "PAUSED", "progress": 2, "media": {"id": 21, "title": {"userPreferred": "One Piece"}, "format": "TV", "seasonYear": 1999, "type": "ANIME"}}]},
+		{"name": "Planning", "isCustomList": false, "entries": [{"id": 3, "status": "PLANNING", "media": {"id": 1, "title": {"romaji": "Cowboy Bebop"}, "format": "TV", "seasonYear": 1998, "type": "ANIME", "episodes": 26}}]}]}}`})
+	ctx := context.Background()
+	out, err := a.Library(ctx, ListQuery{Type: "ANIME", Sort: "UPDATED_TIME_DESC", Page: 1})
+	// One Piece is only in a custom list (hidden from the status lists); Frieren is in both.
+	want(t, out, err, "kim's anime list, page 1: 4 entries (media ID · title · format year · status details).\n\n"+
+		"CURRENT:\n"+
+		"154587 Sousou no Frieren · TV 2023 · CURRENT · ep 12/28 · 9/10\n"+
+		"30002 Berserk · MANGA 1989 · CURRENT · ch 30/?, vol 3/42\n\n"+
+		"PAUSED:\n"+
+		"21 One Piece · TV 1999 · PAUSED · ep 2/?\n\n"+
+		"PLANNING:\n"+
+		"1 Cowboy Bebop · TV 1998 · PLANNING\n"+
+		"More on page 2.")
+	wantVars(t, f.last(), map[string]any{"chunk": 1, "perChunk": LibraryPage, "sort": []string{"UPDATED_TIME_DESC"},
+		"type": "ANIME", "userId": 7})
+
+	out, err = a.Library(ctx, ListQuery{Type: "ANIME", Sort: "UPDATED_TIME_DESC", Page: 1, CustomList: "comfy", User: "kim"})
+	want(t, out, err, "kim's anime list, custom list Comfy, page 1: 2 entries (media ID · title · format year · status details).\n\n"+
+		"CURRENT:\n"+
+		"154587 Sousou no Frieren · TV 2023 · CURRENT · ep 12/28 · 9/10\n\n"+
+		"PAUSED:\n"+
+		"21 One Piece · TV 1999 · PAUSED · ep 2/?\n"+
+		"More on page 2.")
+	if v := f.last().Vars; v["userName"] != "kim" || v["userId"] != nil {
+		t.Errorf("another user's list is read by name: %v", v)
+	}
+	_, err = a.Library(ctx, ListQuery{Type: "ANIME", Sort: "UPDATED_TIME_DESC", Page: 1, CustomList: "Nope"})
+	wantError(t, err, `kim has no custom anime list named "Nope" (they have: Comfy)`)
+}
+
+func TestProfile(t *testing.T) {
+	a, f := backend(t, map[string]string{"Profile": `{"Viewer": {"id": 7, "name": "kim", "siteUrl": "https://anilist.co/user/kim",
+		"mediaListOptions": ` + kimLists + `, "statistics": {
+		"anime": {"count": 2, "meanScore": 85, "minutesWatched": 2880, "episodesWatched": 40,
+			"statuses": [{"status": "CURRENT", "count": 2}], "genres": [{"genre": "Drama", "count": 2, "meanScore": 85}], "tags": []},
+		"manga": {"count": 0}},
+		"favourites": {"anime": {"pageInfo": {"total": 2}, "nodes": [{` + frieren + `}]},
+			"characters": {"pageInfo": {"total": 1}, "nodes": [{"id": 5, "name": {"userPreferred": "Frieren"}}]},
+			"studios": {"pageInfo": {"total": 1}, "nodes": [{"id": 11, "name": "Madhouse"}]}}}}`})
+	ctx := context.Background()
+	out, err := a.Profile(ctx, "")
+	want(t, out, err, "kim · https://anilist.co/user/kim (the signed-in user)\n"+
+		"Scores: POINT_10_DECIMAL (1-10 with one decimal; 0 is no score)\n"+
+		"Anime list: custom lists Comfy, Rewatch · advanced scoring (on) Story, Characters, Visuals\n"+
+		"Anime: 2 titles · mean score 85.0/100 · 40 episodes · 2.0 days\n"+
+		"  by status: CURRENT 2\n"+
+		"  top genres (titles, mean score out of 100): Drama 2 (85.0)\n"+
+		"Manga: 0 titles · mean score 0.0/100 · 0 chapters · 0 volumes\n"+
+		"Favourite anime (2): 154587 Sousou no Frieren · TV 2023; and 1 more\n"+
+		"Favourite characters (1): 5 Frieren\n"+
+		"Favourite studios (1): 11 Madhouse")
+	if _, err := a.Viewer(ctx); err != nil || len(f.ops()) != 1 {
+		t.Errorf("the profile is remembered as the viewer: %v %v", f.ops(), err)
+	}
+
+	f.answers["Profile"] = `{"errors": [{"message": "Not Found.", "status": 404}], "data": {"User": null}}`
+	_, err = a.Profile(ctx, "ghost")
+	wantError(t, err, `no AniList user is named "ghost"`)
+	if v := f.last().Vars; v["name"] != "ghost" || !strings.Contains(f.last().Query, "User(name: $name)") {
+		t.Errorf("%v %s", v, f.last().Query)
+	}
+}
+
+func TestDetails(t *testing.T) {
+	a, f := backend(t, map[string]string{"Details": `{"Media": {` + frieren + `, "status": "FINISHED", "isFavourite": true,
+		"mediaListEntry": {"id": 99, "userId": 7, "status": "COMPLETED", "progress": 28, "score": 9.5, "notes": "a long note",
+			"advancedScores": {"Story": 9, "Visuals": 0}, "customLists": [{"name": "Comfy", "enabled": true}]},
+		"characters": {"edges": [{"role": "MAIN", "node": {"id": 5, "name": {"userPreferred": "Frieren"}},
+			"voiceActors": [{"id": 9, "name": {"userPreferred": "Atsumi Tanezaki"}}]}]},
+		"staff": {"edges": [{"role": "Director", "node": {"id": 8, "name": {"userPreferred": "Keiichirou Saitou"}}}]},
+		"studios": {"nodes": [{"id": 11, "name": "Madhouse"}]},
+		"recommendations": {"nodes": [{"rating": 40, "userRating": "RATE_UP", "mediaRecommendation": {` + bebop + `}}]},
+		"reviews": {"nodes": [{"id": 4, "summary": "Quiet and great", "score": 95, "rating": 120, "ratingAmount": 130, "user": {"name": "sam"}}]}},
+		"own": {"reviews": [{"id": 6, "summary": "Mine", "score": 90, "private": true}]}}`})
+	out, err := a.Details(context.Background(), 154587)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"studio 11 Madhouse",
+		"On the user's list: COMPLETED · ep 28/28 · 9.5/10 · in Comfy · advanced: Story 9 · notes: \"a long note\"",
+		"In the user's favourites.",
+		"The user's review: 6 · 90/100 · private: Mine",
+		"MAIN 5 Frieren · voiced by 9 Atsumi Tanezaki",
+		"Director: 8 Keiichirou Saitou",
+		"1 Cowboy Bebop · TV 1998 · +40 · the user voted up",
+		"4 · 95/100 · 120 of 130 found it helpful · by sam: Quiet and great",
 	} {
-		if _, err := a.Save(context.Background(), 154587, c.changes); err == nil || !strings.Contains(err.Error(), c.problem) {
-			t.Errorf("%+v: %v, want %q", c.changes, err, c.problem)
+		if !strings.Contains(out, line+"\n") && !strings.HasSuffix(out, line) {
+			t.Errorf("no line %q in\n%s", line, out)
 		}
 	}
-	for _, op := range f.ops() {
-		if op == "Save" {
-			t.Fatal("a refused change was sent")
-		}
+	wantVars(t, f.last(), map[string]any{"id": 154587, "user": 7})
+
+	f.answers["Details"] = `{"errors": [{"message": "Not Found.", "status": 404}], "data": {"Media": null}}`
+	if _, err := a.Details(context.Background(), 5); err == nil || err.Error() != "no anime or manga has media ID 5" {
+		t.Errorf("got %v", err)
 	}
 }
 
-func TestSaveChecksTheOwner(t *testing.T) {
-	a, _ := backend(t, map[string]string{
-		"Entry": `{"Media": {` + frieren + `, "mediaListEntry": {"id": 99, "userId": 8, "status": "CURRENT"}}}`,
+func TestPeople(t *testing.T) {
+	a, f := backend(t, map[string]string{
+		"People": `{"Page": {"pageInfo": {"hasNextPage": false}, "characters": [{"id": 5, "name": {"userPreferred": "Frieren"},
+			"favourites": 100, "isFavourite": true, "media": {"nodes": [{"id": 154587, "title": {"userPreferred": "Sousou no Frieren"}}]}}]}}`,
+		"Character": `{"Character": {"id": 5, "name": {"full": "Frieren", "native": "フリーレン", "alternative": [""], "userPreferred": "Frieren"},
+			"gender": "Female", "age": "1000+", "dateOfBirth": {"month": 4, "day": 2}, "favourites": 100,
+			"siteUrl": "https://anilist.co/character/5", "description": "An elf. ~!She is <b>old</b>.!~",
+			"media": {"edges": [{"characterRole": "MAIN", "voiceActors": [{"id": 9, "name": {"userPreferred": "Atsumi Tanezaki"}}],
+				"node": {` + frieren + `, "mediaListEntry": {"status": "CURRENT", "progress": 3}}}]}}}`,
+		"Staff": `{"errors": [{"message": "Not Found.", "status": 404}], "data": {"Staff": null}}`,
 	})
-	status := "DROPPED"
-	if _, err := a.Save(context.Background(), 154587, Changes{Status: &status}); err == nil || !strings.Contains(err.Error(), "another account") {
-		t.Errorf("got %v", err)
+	ctx := context.Background()
+	out, err := a.SearchPeople(ctx, "CHARACTER", "frieren", 1)
+	want(t, out, err, "Page 1 (character ID · name · known from · favourites):\n"+
+		"5 Frieren · Sousou no Frieren · 100 favourites · in the user's favourites")
+	wantVars(t, f.last(), map[string]any{"page": 1, "search": "frieren", "sort": []string{"SEARCH_MATCH"}})
+	if q := f.last().Query; !strings.Contains(q, "$sort: [CharacterSort]") || !strings.Contains(q, "characters(search: $search") {
+		t.Errorf("query %s", q)
+	}
+	out, err = a.Character(ctx, 5)
+	want(t, out, err, "Frieren (フリーレン)\n"+
+		"character ID 5 · Female · age 1000+ · born 04-02 · 100 favourites\n"+
+		"https://anilist.co/character/5\n\n"+
+		"An elf. [spoiler]\n\n"+
+		"Appears in (role · media · Japanese voice):\n"+
+		"MAIN 154587 Sousou no Frieren · TV 2023 · voiced by 9 Atsumi Tanezaki · yours: CURRENT · ep 3/28")
+	_, err = a.Staff(ctx, 3)
+	wantError(t, err, "no staff member has ID 3")
+}
+
+func TestSchedule(t *testing.T) {
+	a, f := backend(t, nil)
+	a.now = func() time.Time { return time.Unix(1800000000, 0) } // Fri 2027-01-15 08:00 UTC
+	pages := []string{
+		`{"Page": {"pageInfo": {"hasNextPage": true}, "airingSchedules": [
+			{"episode": 5, "airingAt": 1800003600, "media": {` + frieren + `, "mediaListEntry": {"status": "CURRENT", "progress": 3}}},
+			{"episode": 1, "airingAt": 1800007200, "media": {` + bebop + `}}]}}`,
+		`{"Page": {"pageInfo": {"hasNextPage": false}, "airingSchedules": [
+			{"episode": 2, "airingAt": 1800090000, "media": {"id": 3, "title": {"userPreferred": "Adult"}, "isAdult": true}}]}}`,
+	}
+	ctx := context.Background()
+	f.queue["Schedule"] = pages
+	out, err := a.Schedule(ctx, 7, false)
+	want(t, out, err, "Episodes on the user's list airing in the next 7 days (times in UTC; time · episode · media ID · title):\n"+
+		"Fri 2027-01-15:\n"+
+		"09:00 ep 5 · 154587 Sousou no Frieren · TV 2023 · yours: CURRENT · ep 3/28")
+	wantVars(t, f.last(), map[string]any{"from": 1800000000, "page": 2, "to": 1800604800})
+
+	f.queue["Schedule"] = pages
+	out, err = a.Schedule(ctx, 7, true)
+	want(t, out, err, "Episodes of all anime airing in the next 7 days (times in UTC; time · episode · media ID · title):\n"+
+		"Fri 2027-01-15:\n"+
+		"09:00 ep 5 · 154587 Sousou no Frieren · TV 2023 · yours: CURRENT · ep 3/28\n"+
+		"10:00 ep 1 · 1 Cowboy Bebop · TV 1998")
+}
+
+func TestPlain(t *testing.T) {
+	in := "Elf mage <i>Frieren</i> &amp; friends.<br><br>\n(Source: Crunchyroll)"
+	if got := plain(in); got != "Elf mage Frieren & friends.\n(Source: Crunchyroll)" {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -196,83 +352,12 @@ func TestScoreFormats(t *testing.T) {
 	}
 }
 
-func TestRemove(t *testing.T) {
-	a, f := backend(t, map[string]string{
-		"Entry":  `{"Media": {` + frieren + `, "mediaListEntry": {"id": 99, "userId": 7, "status": "DROPPED", "progress": 4, "notes": "slow start"}}}`,
-		"Remove": `{"DeleteMediaListEntry": {"deleted": true}}`,
-	})
-	out, err := a.Remove(context.Background(), 154587)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "Removed Sousou no Frieren (154587) from the user's list. It was: DROPPED · ep 4/28 · notes: \"slow start\""; out != want {
-		t.Errorf("got %q", out)
-	}
-	if id := f.last().Vars["id"]; id != 99.0 {
-		t.Errorf("deleted entry %v, want the entry's id 99", id)
-	}
-
-	a, f = backend(t, map[string]string{"Entry": `{"Media": {` + frieren + `, "mediaListEntry": null}}`})
-	if _, err := a.Remove(context.Background(), 154587); err == nil || !strings.Contains(err.Error(), "not on the user's list") {
-		t.Errorf("not on the list: %v", err)
-	}
-	if f.last().Op == "Remove" {
-		t.Error("deleted something that wasn't there")
-	}
-}
-
-func TestLibrary(t *testing.T) {
-	a, f := backend(t, map[string]string{"Library": `{"MediaListCollection": {"hasNextChunk": true, "lists": [
-		{"entries": [
-			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
-			{"id": 2, "status": "CURRENT", "progress": 30, "progressVolumes": 3, "media": {"id": 30002, "type": "MANGA", "format": "MANGA", "title": {"userPreferred": "Berserk"}, "startDate": {"year": 1989}, "volumes": 42}}]},
-		{"entries": [
-			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
-			{"id": 4, "status": "PAUSED", "progress": 2, "media": {"id": 21, "title": {"userPreferred": "One Piece"}, "format": "TV", "seasonYear": 1999, "type": "ANIME"}}]},
-		{"entries": [{"id": 3, "status": "PLANNING", "media": {"id": 1, "title": {"romaji": "Cowboy Bebop"}, "format": "TV", "seasonYear": 1998, "type": "ANIME", "episodes": 26}}]}]}}`})
-	out, err := a.Library(context.Background(), "ANIME", "", "UPDATED_TIME_DESC", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// One Piece is only in a custom list (hidden from the status lists); Frieren is in both.
-	want := "kim's anime list, page 1: 4 entries (media ID · title · format year · status details).\n\n" +
-		"CURRENT:\n" +
-		"154587 Sousou no Frieren · TV 2023 · CURRENT · ep 12/28 · 9/10\n" +
-		"30002 Berserk · MANGA 1989 · CURRENT · ch 30/?, vol 3/42\n\n" +
-		"PAUSED:\n" +
-		"21 One Piece · TV 1999 · PAUSED · ep 2/?\n\n" +
-		"PLANNING:\n" +
-		"1 Cowboy Bebop · TV 1998 · PLANNING\n" +
-		"More on page 2."
-	if out != want {
-		t.Errorf("got\n%s\nwant\n%s", out, want)
-	}
-	vars := f.last().Vars
-	if vars["userId"] != 7.0 || vars["chunk"] != 1.0 || vars["perChunk"] != float64(LibraryPage) || vars["status"] != nil {
-		t.Errorf("vars %v", vars)
-	}
-}
-
-func TestDetailsOfAnUnknownID(t *testing.T) {
-	a, _ := backend(t, map[string]string{"Details": `{"errors": [{"message": "Not Found.", "status": 404}], "data": {"Media": null}}`})
-	if _, err := a.Details(context.Background(), 5); err == nil || err.Error() != "no anime or manga has media ID 5" {
-		t.Errorf("got %v", err)
-	}
-}
-
-func TestPlain(t *testing.T) {
-	in := "Elf mage <i>Frieren</i> &amp; friends.<br><br>\n(Source: Crunchyroll)"
-	if got := plain(in); got != "Elf mage Frieren & friends.\n(Source: Crunchyroll)" {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestClientRateLimit(t *testing.T) {
 	var mu sync.Mutex
 	replies := []func(w http.ResponseWriter){
 		func(w http.ResponseWriter) { // the window is used up: the next request waits for the reset
 			w.Header().Set("X-RateLimit-Remaining", "0")
-			w.Header().Set("X-RateLimit-Reset", "1000060")
+			w.Header().Set("X-RateLimit-Reset", "1000040")
 			w.Write([]byte(`{"data": {"ok": 1}}`))
 		},
 		func(w http.ResponseWriter) { w.Header().Set("Retry-After", "30"); w.WriteHeader(429) },
@@ -303,7 +388,7 @@ func TestClientRateLimit(t *testing.T) {
 	if err := c.Do(ctx, "mutation B { ok }", nil, &out); err != nil || out.OK != 2 {
 		t.Fatalf("a 429 is tried again once, writes too: %v %v", out, err)
 	}
-	if want := []time.Duration{60 * time.Second, 30 * time.Second}; !reflect.DeepEqual(slept, want) {
+	if want := []time.Duration{40 * time.Second, 30 * time.Second}; !reflect.DeepEqual(slept, want) {
 		t.Errorf("slept %v, want %v", slept, want)
 	}
 	if err := c.Do(ctx, "query C { ok }", nil, &out); err == nil || !strings.Contains(err.Error(), "rate limit") {
@@ -315,6 +400,10 @@ func TestClientRateLimit(t *testing.T) {
 	}
 	if len(slept) != 1 || slept[0] != 5*time.Second {
 		t.Errorf("slept %v: the last window was waited for, not the long one", slept)
+	}
+	// Nothing is sent while the window is used up, and a long wait for it is not waited.
+	if err := c.Do(ctx, "query E { ok }", nil, &out); err == nil || !strings.Contains(err.Error(), "try again in 10m0s") {
+		t.Errorf("sent or waited inside the window: %v", err)
 	}
 }
 

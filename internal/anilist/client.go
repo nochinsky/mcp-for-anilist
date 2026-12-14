@@ -57,7 +57,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 const (
 	requestTimeout = 30 * time.Second
-	maxRetryWait   = 65 * time.Second // wait this long for the rate limit once; longer is an error
+	// maxWait is the longest wait for the rate limit: longer is an error, so that a tool call
+	// ends well inside the minute MCP clients commonly allow it.
+	maxWait = 40 * time.Second
 )
 
 // Do runs a query or mutation and decodes its data into out.
@@ -78,7 +80,9 @@ func (c *Client) Do(ctx context.Context, query string, vars map[string]any, out 
 	}
 	write := strings.HasPrefix(strings.TrimSpace(query), "mutation")
 	for retried := false; ; retried = true {
-		if wait := c.until.Sub(c.now()); wait > 0 {
+		if wait := c.until.Sub(c.now()); wait > maxWait {
+			return fmt.Errorf("AniList's rate limit is reached: try again in %s", wait.Round(time.Second))
+		} else if wait > 0 {
 			if err := c.sleep(ctx, wait); err != nil {
 				return err
 			}
@@ -97,7 +101,7 @@ func (c *Client) Do(ctx context.Context, query string, vars map[string]any, out 
 		}
 		if status == http.StatusTooManyRequests {
 			// A refused request was not carried out, so trying again is safe, writes included.
-			if wait := c.until.Sub(c.now()); !retried && wait <= maxRetryWait {
+			if !retried {
 				continue
 			}
 			return fmt.Errorf("AniList's rate limit is reached: try again in %s", c.until.Sub(c.now()).Round(time.Second))
