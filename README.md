@@ -60,7 +60,7 @@ If the client can't find it, use the full path from `command -v mcp-for-anilist`
 |---|---|
 | `anilist_profile` | Score format, custom lists, favourites and stats |
 | `anilist_library` | A list, 100 entries a page, by status or custom list |
-| `anilist_search` | Anime, manga, characters, staff and studios |
+| `anilist_search` | Anime, manga, characters, staff and studios; anime by season |
 | `anilist_details` | One title, character, staff member, studio or review |
 | `anilist_schedule` | Episodes airing in the next few days |
 | `anilist_save` | Add a title or change its entry, for up to 50 titles at once |
