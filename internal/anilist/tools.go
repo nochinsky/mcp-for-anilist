@@ -20,7 +20,7 @@ const Instructions = `These tools read and change the AniList account the user s
 
 var (
 	types    = []string{"ANIME", "MANGA"}
-	statuses = []string{"CURRENT", "PLANNING", "COMPLETED", "PAUSED", "DROPPED", "REPEATING"}
+	statuses = []string{"CURRENT", "REPEATING", "PAUSED", "PLANNING", "COMPLETED", "DROPPED"} // the order lists are shown in
 	formats  = []string{"TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"}
 
 	librarySorts = map[string]string{"updated": "UPDATED_TIME_DESC", "added": "ADDED_TIME_DESC",
@@ -37,7 +37,7 @@ func (a *AniList) Tools() []mcp.Tool {
 			Name: "anilist_profile", Title: "AniList profile",
 			Description: "The signed-in user: name, score format, and anime and manga statistics (counts, mean " +
 				"scores, statuses, top genres and tags). Read it before setting a score.",
-			InputSchema: json.RawMessage(`{"type": "object", "properties": {}}`),
+			InputSchema: json.RawMessage(`{"type": "object", "additionalProperties": false}`),
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				if err := parse(args, &struct{}{}); err != nil {
@@ -55,7 +55,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				`"type": {"type": "string", "enum": ["ANIME", "MANGA"]}, ` +
 				`"status": {"type": "string", "enum": ` + list(statuses) + `, "description": "Only this status (CURRENT is watching or reading)"}, ` +
 				`"sort": {"type": "string", "enum": ["updated", "added", "score", "title"], "description": "Default: updated"}, ` +
-				`"page": {"type": "integer", "minimum": 1, "description": "Default: 1"}}, "required": ["type"]}`),
+				`"page": {"type": "integer", "minimum": 1, "description": "Default: 1"}}, "required": ["type"], "additionalProperties": false}`),
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
@@ -93,7 +93,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				`"not_on_list": {"type": "boolean", "description": "Leave out titles on the user's list (for recommendations)"}, ` +
 				`"sort": {"type": "string", "enum": ["match", "popular", "score", "trending", "newest"], ` +
 				`"description": "Default: match with a query, else popular"}, ` +
-				`"page": {"type": "integer", "minimum": 1, "description": "Default: 1"}}, "required": ["type"]}`),
+				`"page": {"type": "integer", "minimum": 1, "description": "Default: 1"}}, "required": ["type"], "additionalProperties": false}`),
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
@@ -132,7 +132,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				"score, next episode, description, related titles (sequels, prequels, adaptations), recommendations, " +
 				"and the user's entry with its full notes.",
 			InputSchema: json.RawMessage(`{"type": "object", "properties": {` +
-				`"media_id": {"type": "integer", "description": "AniList media ID"}}, "required": ["media_id"]}`),
+				`"media_id": {"type": "integer", "description": "AniList media ID"}}, "required": ["media_id"], "additionalProperties": false}`),
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
@@ -162,7 +162,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				`"private": {"type": "boolean"}, ` +
 				`"started": {"type": "string", "description": "YYYY-MM-DD (or YYYY-MM, YYYY); \"\" removes it"}, ` +
 				`"completed": {"type": "string", "description": "YYYY-MM-DD (or YYYY-MM, YYYY); \"\" removes it"}}, ` +
-				`"required": ["media_id"]}`),
+				`"required": ["media_id"], "additionalProperties": false}`),
 			Annotations: mcp.Annotations{Idempotent: true, OpenWorld: true},
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
@@ -204,7 +204,7 @@ func (a *AniList) Tools() []mcp.Tool {
 			Description: "Delete an anime or manga from the user's list, with its progress, score and notes. " +
 				"Returns what was removed.",
 			InputSchema: json.RawMessage(`{"type": "object", "properties": {` +
-				`"media_id": {"type": "integer", "description": "AniList media ID"}}, "required": ["media_id"]}`),
+				`"media_id": {"type": "integer", "description": "AniList media ID"}}, "required": ["media_id"], "additionalProperties": false}`),
 			Annotations: mcp.Annotations{Destructive: true, Idempotent: true, OpenWorld: true},
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {

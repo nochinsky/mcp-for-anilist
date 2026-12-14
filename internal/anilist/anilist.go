@@ -209,32 +209,38 @@ func (a *AniList) Library(ctx context.Context, kind, status, sort string, page i
 	var data struct {
 		MediaListCollection struct {
 			HasNextChunk bool
-			Lists        []struct {
-				Status       string
-				IsCustomList bool
-				Entries      []Entry
-			}
+			Lists        []struct{ Entries []Entry }
 		}
 	}
 	err = a.client.Do(ctx, `query Library($userId: Int, $type: MediaType, $status: MediaListStatus, $sort: [MediaListSort], `+
 		`$chunk: Int, $perChunk: Int) { MediaListCollection(userId: $userId, type: $type, status: $status, sort: $sort, `+
 		`chunk: $chunk, perChunk: $perChunk, forceSingleCompletedList: true) { hasNextChunk `+
-		`lists { status isCustomList entries { `+entryFields+` media { `+mediaFields+` } } } } }`, vars, &data)
+		`lists { entries { `+entryFields+` media { `+mediaFields+` } } } } }`, vars, &data)
 	if err != nil {
 		return "", err
 	}
+	// Entries hidden from the status lists appear only in custom lists, so read every list and
+	// group the entries by their own status, each once.
+	groups := map[string][]Entry{}
+	seen := map[int]bool{}
+	for _, list := range data.MediaListCollection.Lists {
+		for _, e := range list.Entries {
+			if e.Media != nil && !seen[e.ID] {
+				seen[e.ID] = true
+				groups[e.Status] = append(groups[e.Status], e)
+			}
+		}
+	}
 	var b strings.Builder
 	n := 0
-	for _, list := range data.MediaListCollection.Lists {
-		if list.IsCustomList || len(list.Entries) == 0 { // custom lists repeat entries of the status lists
+	for _, s := range statuses {
+		if len(groups[s]) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "\n%s:\n", list.Status)
-		for _, e := range list.Entries {
-			if e.Media != nil {
-				fmt.Fprintf(&b, "%s · %s\n", mediaLine(e.Media), entryState(&e, e.Media, v.MediaListOptions.ScoreFormat, false))
-				n++
-			}
+		fmt.Fprintf(&b, "\n%s:\n", s)
+		for _, e := range groups[s] {
+			fmt.Fprintf(&b, "%s · %s\n", mediaLine(e.Media), entryState(&e, e.Media, v.MediaListOptions.ScoreFormat, false))
+			n++
 		}
 	}
 	what := strings.ToLower(kind) + " list"
@@ -446,7 +452,11 @@ func (a *AniList) Save(ctx context.Context, id int, c Changes) (string, error) {
 	if err := check(c, m, before, format); err != nil {
 		return "", err
 	}
-	query, vars := saveMutation(id, c)
+	entryID := 0
+	if before != nil {
+		entryID = before.ID
+	}
+	query, vars := saveMutation(entryID, id, c)
 	var data struct{ SaveMediaListEntry Entry }
 	if err := a.client.Do(ctx, query, vars, &data); err != nil {
 		return "", err
@@ -464,10 +474,11 @@ func (a *AniList) Save(ctx context.Context, id int, c Changes) (string, error) {
 }
 
 // saveMutation sets the given fields of a title's entry, and only those: a field left out of
-// the mutation stays as it is, where a null would clear it.
-func saveMutation(id int, c Changes) (string, map[string]any) {
-	params, args := []string{"$mediaId: Int"}, []string{"mediaId: $mediaId"}
-	vars := map[string]any{"mediaId": id}
+// the mutation stays as it is, where a null would clear it. AniList updates the entry with the
+// given id, or adds the media to the list when there is none (entryID 0).
+func saveMutation(entryID, mediaID int, c Changes) (string, map[string]any) {
+	var params, args []string
+	vars := map[string]any{}
 	add := func(name, kind string, given bool, value any) {
 		if given {
 			params = append(params, fmt.Sprintf("$%s: %s", name, kind))
@@ -475,6 +486,8 @@ func saveMutation(id int, c Changes) (string, map[string]any) {
 			vars[name] = value
 		}
 	}
+	add("id", "Int", entryID != 0, entryID)
+	add("mediaId", "Int", entryID == 0, mediaID)
 	add("status", "MediaListStatus", c.Status != nil, deref(c.Status))
 	add("progress", "Int", c.Progress != nil, deref(c.Progress))
 	add("progressVolumes", "Int", c.Volumes != nil, deref(c.Volumes))

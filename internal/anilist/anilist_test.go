@@ -104,7 +104,7 @@ func TestSaveSendsOnlyTheGivenFields(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
 	save := f.last()
-	wantVars := map[string]any{"mediaId": 154587.0, "status": "COMPLETED", "progress": 28.0, "score": 9.5, "notes": "new",
+	wantVars := map[string]any{"id": 99.0, "status": "COMPLETED", "progress": 28.0, "score": 9.5, "notes": "new",
 		"completedAt": map[string]any{"year": 2026.0, "month": 12.0, "day": 14.0}}
 	if !reflect.DeepEqual(save.Vars, wantVars) {
 		t.Errorf("vars %v", save.Vars)
@@ -133,6 +133,9 @@ func TestSaveAddsWithAStatus(t *testing.T) {
 	out, err := a.Save(context.Background(), 154587, Changes{Status: &status})
 	if err != nil || out != "Added Sousou no Frieren (154587) to the user's anime list: PLANNING" {
 		t.Errorf("%q %v", out, err)
+	}
+	if v := f.last().Vars; v["mediaId"] != 154587.0 || v["id"] != nil {
+		t.Errorf("a new entry is added by its media ID: %v", v)
 	}
 	if ops := f.ops(); !reflect.DeepEqual(ops, []string{"Viewer", "Entry", "Entry", "Save"}) {
 		t.Errorf("requests %v (the viewer is remembered)", ops)
@@ -220,19 +223,24 @@ func TestRemove(t *testing.T) {
 
 func TestLibrary(t *testing.T) {
 	a, f := backend(t, map[string]string{"Library": `{"MediaListCollection": {"hasNextChunk": true, "lists": [
-		{"status": "CURRENT", "isCustomList": false, "entries": [
-			{"status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
-			{"status": "CURRENT", "progress": 30, "progressVolumes": 3, "media": {"id": 30002, "type": "MANGA", "format": "MANGA", "title": {"userPreferred": "Berserk"}, "startDate": {"year": 1989}, "volumes": 42}}]},
-		{"name": "Favourites", "isCustomList": true, "entries": [{"status": "CURRENT", "media": {` + frieren + `}}]},
-		{"status": "PLANNING", "isCustomList": false, "entries": [{"status": "PLANNING", "media": {"id": 1, "title": {"romaji": "Cowboy Bebop"}, "format": "TV", "seasonYear": 1998, "type": "ANIME", "episodes": 26}}]}]}}`})
+		{"entries": [
+			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
+			{"id": 2, "status": "CURRENT", "progress": 30, "progressVolumes": 3, "media": {"id": 30002, "type": "MANGA", "format": "MANGA", "title": {"userPreferred": "Berserk"}, "startDate": {"year": 1989}, "volumes": 42}}]},
+		{"entries": [
+			{"id": 1, "status": "CURRENT", "progress": 12, "score": 9, "media": {` + frieren + `}},
+			{"id": 4, "status": "PAUSED", "progress": 2, "media": {"id": 21, "title": {"userPreferred": "One Piece"}, "format": "TV", "seasonYear": 1999, "type": "ANIME"}}]},
+		{"entries": [{"id": 3, "status": "PLANNING", "media": {"id": 1, "title": {"romaji": "Cowboy Bebop"}, "format": "TV", "seasonYear": 1998, "type": "ANIME", "episodes": 26}}]}]}}`})
 	out, err := a.Library(context.Background(), "ANIME", "", "UPDATED_TIME_DESC", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "kim's anime list, page 1: 3 entries (media ID · title · format year · status details).\n\n" +
+	// One Piece is only in a custom list (hidden from the status lists); Frieren is in both.
+	want := "kim's anime list, page 1: 4 entries (media ID · title · format year · status details).\n\n" +
 		"CURRENT:\n" +
 		"154587 Sousou no Frieren · TV 2023 · CURRENT · ep 12/28 · 9/10\n" +
 		"30002 Berserk · MANGA 1989 · CURRENT · ch 30/?, vol 3/42\n\n" +
+		"PAUSED:\n" +
+		"21 One Piece · TV 1999 · PAUSED · ep 2/?\n\n" +
 		"PLANNING:\n" +
 		"1 Cowboy Bebop · TV 1998 · PLANNING\n" +
 		"More on page 2."

@@ -1,16 +1,19 @@
-// anilist-mcp is an MCP server for your AniList anime and manga lists: an AI harness starts it
-// and talks to it over stdin and stdout.
+// anilist-mcp is an unofficial MCP server for AniList: an AI harness starts it and talks to it
+// over stdin and stdout, to read and change the user's anime and manga lists.
 package main
 
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -18,21 +21,18 @@ import (
 	"github.com/nochinsky/anilist-manager-mcp/internal/mcp"
 )
 
-// version is set at release (go build -ldflags "-X main.version=...").
-var version = "2.0.0"
-
-const usage = `anilist-mcp %s: an MCP server for your AniList anime and manga lists.
+const usage = `anilist-mcp %s: an unofficial MCP server for AniList.
 
 Usage:
   anilist-mcp          serve MCP on stdin and stdout (your AI harness runs this)
-  anilist-mcp whoami   check the token: print the AniList user it belongs to
+  anilist-mcp whoami   check the token: the AniList user it belongs to, and when it expires
   anilist-mcp version  print the version
 
 The token is read from $ANILIST_TOKEN, or else from
   %s
 
-To make one: on AniList, Settings → Developer → Create New Client, with the redirect URL
-https://anilist.co/api/v2/oauth/pin. Then open
+To make one: at https://anilist.co/settings/developer, create an application with the redirect
+URL https://anilist.co/api/v2/oauth/pin. Then open
 https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_CLIENT_ID&response_type=token
 approve it, and save the token it shows in that file%s Tokens last a year.
 `
@@ -52,18 +52,27 @@ func main() {
 	case "whoami":
 		os.Exit(whoami())
 	case "version", "-version", "--version":
-		fmt.Println(version)
+		fmt.Println(version())
 	case "help", "-h", "-help", "--help":
 		file := tokenFile()
 		save := " with a text editor."
 		if runtime.GOOS != "windows" {
 			save = fmt.Sprintf(saveToken, filepath.Dir(file), file)
 		}
-		fmt.Printf(usage, version, file, save)
+		fmt.Printf(usage, version(), file, save)
 	default:
 		fmt.Fprintf(os.Stderr, "anilist-mcp: unknown command %q (see anilist-mcp help)\n", cmd)
 		os.Exit(2)
 	}
+}
+
+// version is the module version Go stamped into the binary: the tag it was installed at, or a
+// pseudo-version naming the commit it was built from.
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
 }
 
 func serve() int {
@@ -72,7 +81,7 @@ func serve() int {
 			"(see anilist-mcp help). Ctrl+D quits.")
 	}
 	a := anilist.New(client())
-	server := &mcp.Server{Name: "anilist", Version: version, Instructions: anilist.Instructions, Tools: a.Tools()}
+	server := &mcp.Server{Name: "anilist-mcp", Version: version(), Instructions: anilist.Instructions, Tools: a.Tools()}
 	if err := server.Serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "anilist-mcp:", err)
 		return 1
@@ -89,6 +98,13 @@ func whoami() int {
 		return 1
 	}
 	fmt.Printf("%s (%s), scores in %s\n", v.Name, v.SiteURL, v.MediaListOptions.ScoreFormat)
+	t, _ := token()
+	if exp := expiry(t); !exp.IsZero() {
+		fmt.Printf("The token expires on %s.\n", exp.Format("2 January 2006"))
+		if time.Until(exp) < 30*24*time.Hour {
+			fmt.Fprintln(os.Stderr, "warning: that's soon; make a new one (see anilist-mcp help)")
+		}
+	}
 	if os.Getenv("ANILIST_TOKEN") == "" {
 		if info, err := os.Stat(tokenFile()); err == nil && info.Mode().Perm()&0o077 != 0 {
 			fmt.Fprintf(os.Stderr, "warning: others can read %s; fix it with: chmod 600 %[1]s\n", tokenFile())
@@ -97,8 +113,23 @@ func whoami() int {
 	return 0
 }
 
+// expiry is when a token expires: AniList's tokens are JWTs whose payload says so. The zero
+// time if it can't tell.
+func expiry(token string) time.Time {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return time.Time{}
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims struct{ Exp int64 }
+	if err != nil || json.Unmarshal(payload, &claims) != nil || claims.Exp == 0 {
+		return time.Time{}
+	}
+	return time.Unix(claims.Exp, 0)
+}
+
 func client() *anilist.Client {
-	return anilist.NewClient(token, "anilist-mcp/"+version+" (+https://github.com/nochinsky/anilist-manager-mcp)")
+	return anilist.NewClient(token, "anilist-mcp/"+version()+" (+https://github.com/nochinsky/anilist-manager-mcp)")
 }
 
 // tokenFile is where the token is kept: ~/.config/anilist-mcp/token on Linux.

@@ -26,7 +26,7 @@ func TestToolArguments(t *testing.T) {
 	for args, problem := range map[string]string{
 		`{"media_id": 1, "progres": 3}`:           `unknown field "progres"`,
 		`{"status": "PAUSED"}`:                    "media_id is required",
-		`{"media_id": 1, "status": "WATCHING"}`:   "status must be one of CURRENT, PLANNING",
+		`{"media_id": 1, "status": "WATCHING"}`:   "status must be one of CURRENT, REPEATING",
 		`{"media_id": 1, "started": "yesterday"}`: "started must be YYYY-MM-DD",
 		`{"media_id": 1, "progress": "3"}`:        "invalid arguments",
 		`{"media_id": 1, "completed": "2024-13"}`: "completed must be",
@@ -38,7 +38,7 @@ func TestToolArguments(t *testing.T) {
 	if _, err := save(`{"media_id": 154587, "status": "paused", "started": "2024-03", "completed": ""}`); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"mediaId": 154587.0, "status": "PAUSED",
+	want := map[string]any{"id": 99.0, "status": "PAUSED",
 		"startedAt":   map[string]any{"year": 2024.0, "month": 3.0, "day": nil},
 		"completedAt": map[string]any{"year": nil, "month": nil, "day": nil}}
 	if got := f.last().Vars; !reflect.DeepEqual(got, want) {

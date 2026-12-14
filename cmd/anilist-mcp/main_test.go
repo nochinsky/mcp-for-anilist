@@ -25,3 +25,15 @@ func TestToken(t *testing.T) {
 		t.Errorf("the environment comes first: %q", got)
 	}
 }
+
+func TestExpiry(t *testing.T) {
+	// header.payload.signature, the payload {"aud":"1","exp":1798761600}
+	if got := expiry("eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIxIiwiZXhwIjoxNzk4NzYxNjAwfQ.c2ln"); got.Unix() != 1798761600 {
+		t.Errorf("got %v", got)
+	}
+	for _, bad := range []string{"", "opaque-token", "a.b.c", "a.e30.c"} {
+		if got := expiry(bad); !got.IsZero() {
+			t.Errorf("%q: %v", bad, got)
+		}
+	}
+}
