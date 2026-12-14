@@ -1,0 +1,27 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestToken(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())    // macOS
+	t.Setenv("AppData", t.TempDir()) // Windows
+	t.Setenv("ANILIST_TOKEN", "")
+	if _, err := token(); err == nil || !strings.Contains(err.Error(), "no AniList token") {
+		t.Errorf("no token: %v", err)
+	}
+	os.MkdirAll(filepath.Dir(tokenFile()), 0o700)
+	os.WriteFile(tokenFile(), []byte("Bearer abc.def\r\nignored\n"), 0o600)
+	if got, err := token(); got != "abc.def" || err != nil {
+		t.Errorf("file: %q %v", got, err)
+	}
+	t.Setenv("ANILIST_TOKEN", " env-token ")
+	if got, _ := token(); got != "env-token" {
+		t.Errorf("the environment comes first: %q", got)
+	}
+}
