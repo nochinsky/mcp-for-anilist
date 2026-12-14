@@ -93,13 +93,21 @@ func TestSearchArguments(t *testing.T) {
 	search := tool(a, "anilist_search")
 	refuses(t, f, search, map[string]string{
 		`{"type": "anime", "sort": "match"}`:            "needs a query",
-		`{"type": "staff", "query": "x", "year": 2020}`: "genre, year, format, not_on_list and sort are for anime and manga, not STAFF",
-		`{"query": "x"}`: "type is required",
+		`{"type": "staff", "query": "x", "year": 2020}`: "genre, year, season, format, not_on_list and sort are for anime and manga, not STAFF",
+		`{"query": "x"}`:                                      "type is required",
+		`{"type": "anime", "season": "winter"}`:               "season needs year too",
+		`{"type": "manga", "season": "FALL", "year": 2025}`:   "season is for anime",
+		`{"type": "anime", "season": "AUTUMN", "year": 2025}`: "season",
 	})
 	out, err := search(`{"type": "anime", "genre": "Drama", "year": 2023, "not_on_list": true}`)
 	want(t, out, err, "Nothing found.")
 	wantVars(t, f.last(), map[string]any{"genre": "Drama", "onList": false, "page": 1, "sort": []string{"POPULARITY_DESC"},
 		"type": "ANIME", "year": "2023%"})
+	if _, err := search(`{"type": "anime", "season": "winter", "year": 2027}`); err != nil {
+		t.Fatal(err)
+	}
+	wantVars(t, f.last(), map[string]any{"page": 1, "sort": []string{"POPULARITY_DESC"}, "type": "ANIME",
+		"season": "WINTER", "seasonYear": 2027})
 	if _, err := search(`{"type": "anime", "query": "frieren"}`); err != nil {
 		t.Fatal(err)
 	}

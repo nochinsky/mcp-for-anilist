@@ -243,6 +243,7 @@ func orNone(names []string) string {
 // Query is what anilist_search looks for among anime and manga.
 type Query struct {
 	Type, Search, Genre, Format, Sort string
+	Season                            string // with Year, the season's year
 	Year, Page                        int
 	NotOnList                         bool
 }
@@ -255,7 +256,10 @@ func (a *AniList) Search(ctx context.Context, q Query) (string, error) {
 			vars[key] = value
 		}
 	}
-	if q.Year != 0 {
+	switch {
+	case q.Season != "": // AniList's season year: WINTER 2027 includes December 2026
+		vars["season"], vars["seasonYear"] = q.Season, q.Year
+	case q.Year != 0:
 		vars["year"] = fmt.Sprintf("%d%%", q.Year)
 	}
 	if q.NotOnList {
@@ -268,8 +272,9 @@ func (a *AniList) Search(ctx context.Context, q Query) (string, error) {
 		}
 	}
 	err := a.client.Do(ctx, `query Search($type: MediaType, $page: Int, $search: String, $genre: String, $format: MediaFormat, `+
-		`$year: String, $onList: Boolean, $sort: [MediaSort]) { Page(page: $page, perPage: 10) { pageInfo { hasNextPage } `+
-		`media(type: $type, search: $search, genre: $genre, format: $format, startDate_like: $year, onList: $onList, sort: $sort) `+
+		`$year: String, $season: MediaSeason, $seasonYear: Int, $onList: Boolean, $sort: [MediaSort]) { `+
+		`Page(page: $page, perPage: 10) { pageInfo { hasNextPage } media(type: $type, search: $search, genre: $genre, `+
+		`format: $format, startDate_like: $year, season: $season, seasonYear: $seasonYear, onList: $onList, sort: $sort) `+
 		`{ `+mediaFields+` genres weightedScore `+listState+` } } }`, vars, &data)
 	if err != nil {
 		return "", err

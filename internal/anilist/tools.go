@@ -24,6 +24,7 @@ var (
 	types     = []string{"ANIME", "MANGA"}
 	kinds     = []string{"ANIME", "MANGA", "CHARACTER", "STAFF", "STUDIO"}
 	statuses  = []string{"CURRENT", "REPEATING", "PAUSED", "PLANNING", "COMPLETED", "DROPPED"} // the order lists are shown in
+	seasons   = []string{"WINTER", "SPRING", "SUMMER", "FALL"}
 	formats   = []string{"TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"}
 	voteNames = []string{"up", "down", "none"}
 
@@ -106,14 +107,17 @@ func (a *AniList) Tools() []mcp.Tool {
 		},
 		{
 			Name: "anilist_search", Title: "Search AniList",
-			Description: "Find anime or manga by title, or browse them by genre, year and format; or find characters, " +
+			Description: "Find anime or manga by title, or browse them by genre, year, season and format; or find characters, " +
 				"staff (voice actors, directors, authors) and studios by name. 10 a page, each with its ID; anime and " +
 				"manga with their AniList score and the user's entry if they have one.",
 			InputSchema: schema(`"type"`,
 				`"type": {"type": "string", "enum": `+list(kinds)+`}`,
 				`"query": {"type": "string", "description": "Title or name, or part of it"}`,
 				`"genre": {"type": "string", "description": "Anime and manga: one AniList genre, such as Action, Romance or Slice of Life"}`,
-				`"year": {"type": "integer", "description": "Anime and manga: the year it started"}`,
+				`"year": {"type": "integer", "description": "Anime and manga: the year it started; with season, the season's year"}`,
+				`"season": {"type": "string", "enum": `+list(seasons)+`, "description": "Anime: the season it started in, with year. `+
+					`AniList's seasons: WINTER is December to February (December 2026 is WINTER 2027), SPRING March to May, `+
+					`SUMMER June to August, FALL September to November"}`,
 				`"format": {"type": "string", "enum": `+list(formats)+`}`,
 				`"not_on_list": {"type": "boolean", "description": "Anime and manga: leave out titles on the user's list (for recommendations)"}`,
 				`"sort": {"type": "string", "enum": ["match", "popular", "score", "trending", "newest"], `+
@@ -122,9 +126,9 @@ func (a *AniList) Tools() []mcp.Tool {
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
-					Type, Query, Genre, Format, Sort string
-					Year, Page                       int
-					NotOnList                        bool `json:"not_on_list"`
+					Type, Query, Genre, Format, Sort, Season string
+					Year, Page                               int
+					NotOnList                                bool `json:"not_on_list"`
 				}
 				if err := parse(args, &p); err != nil {
 					return "", err
@@ -139,13 +143,22 @@ func (a *AniList) Tools() []mcp.Tool {
 				q := Query{Type: kind, Search: strings.TrimSpace(p.Query), Genre: strings.TrimSpace(p.Genre), Year: p.Year,
 					Page: max(p.Page, 1), NotOnList: p.NotOnList}
 				if !slices.Contains(types, kind) {
-					if q.Genre != "" || q.Year != 0 || p.Format != "" || p.NotOnList || p.Sort != "" {
-						return "", fmt.Errorf("genre, year, format, not_on_list and sort are for anime and manga, not %s", kind)
+					if q.Genre != "" || q.Year != 0 || p.Season != "" || p.Format != "" || p.NotOnList || p.Sort != "" {
+						return "", fmt.Errorf("genre, year, season, format, not_on_list and sort are for anime and manga, not %s", kind)
 					}
 					return a.SearchPeople(ctx, kind, q.Search, q.Page)
 				}
 				if q.Format, err = choice("format", p.Format, formats, ""); err != nil {
 					return "", err
+				}
+				if q.Season, err = choice("season", p.Season, seasons, ""); err != nil {
+					return "", err
+				}
+				if q.Season != "" && kind != "ANIME" {
+					return "", fmt.Errorf("season is for anime; for manga, use year")
+				}
+				if q.Season != "" && q.Year == 0 {
+					return "", fmt.Errorf("season needs year too, such as season WINTER and year 2027")
 				}
 				def := "popular"
 				if q.Search != "" {
