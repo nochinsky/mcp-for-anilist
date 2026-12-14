@@ -90,7 +90,9 @@ go vet ./... && gofmt -l .
 ```
 
 Standard library only. `internal/mcp` is the protocol (MCP 2026-07-28, and the older versions
-back to 2024-11-05); `internal/anilist` is the AniList client and the tools.
+back to 2024-11-05); `internal/anilist` is the AniList client and the tools. To release, add
+an entry to [CHANGELOG.md](CHANGELOG.md) and push a tag `vX.Y.Z`: the release workflow builds
+the binaries and uses the entry as the release notes.
 
 Not affiliated with AniList. Use follows the [AniList API terms](https://docs.anilist.co/guide/terms-of-use).
 
