@@ -5,9 +5,9 @@
 An [MCP](https://modelcontextprotocol.io) server for [AniList](https://anilist.co). It lets
 Claude Code, Codex, Pi or any other MCP client read and edit your anime and manga list.
 
-It covers your list (entries, scores, custom lists, favourites, reviews) and browsing (search, seasonal anime,
-details, the airing schedule, other users' lists). It leaves out the social side: activity,
-messages, follows and the forum.
+It covers your list (entries, scores, custom lists, favourites, reviews) and browsing (search,
+seasonal anime, details, the airing schedule, other users' lists). It leaves out the social
+side: activity, messages, follows and the forum.
 
 ## Install
 
