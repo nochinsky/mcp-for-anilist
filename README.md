@@ -1,6 +1,6 @@
-# anilist-mcp
+# MCP for AniList
 
-[![CI](https://github.com/nochinsky/anilist-manager-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nochinsky/anilist-manager-mcp/actions/workflows/ci.yml)
+[![CI](https://github.com/nochinsky/mcp-for-anilist/actions/workflows/ci.yml/badge.svg)](https://github.com/nochinsky/mcp-for-anilist/actions/workflows/ci.yml)
 
 An [MCP](https://modelcontextprotocol.io) server for [AniList](https://anilist.co). It lets
 Claude Code, Codex, Pi or any other MCP client read and edit your anime and manga list.
@@ -12,12 +12,12 @@ messages, follows and the forum.
 ## Install
 
 ```sh
-go install github.com/nochinsky/anilist-manager-mcp/cmd/anilist-mcp@latest
+go install github.com/nochinsky/mcp-for-anilist/cmd/mcp-for-anilist@latest
 ```
 
 This needs Go 1.24 or later. Without Go, download a binary from
-[Releases](https://github.com/nochinsky/anilist-manager-mcp/releases) and put it on your `PATH`.
-On macOS, run `xattr -d com.apple.quarantine anilist-mcp` once.
+[Releases](https://github.com/nochinsky/mcp-for-anilist/releases) and put it on your `PATH`.
+On macOS, run `xattr -d com.apple.quarantine mcp-for-anilist` once.
 
 ## Sign in
 
@@ -28,29 +28,29 @@ On macOS, run `xattr -d com.apple.quarantine anilist-mcp` once.
 3. Save the token and check it:
 
 ```sh
-mkdir -p ~/.config/anilist-mcp && (umask 077 && cat > ~/.config/anilist-mcp/token)
+mkdir -p ~/.config/mcp-for-anilist && (umask 077 && cat > ~/.config/mcp-for-anilist/token)
 # paste the token, press Enter, then Ctrl+D
-anilist-mcp whoami
+mcp-for-anilist whoami
 ```
 
-You can also set `ANILIST_TOKEN` instead. `anilist-mcp help` shows where the file goes on macOS
-and Windows. Tokens last a year.
+You can also set `ANILIST_TOKEN` instead. `mcp-for-anilist help` shows where the file goes on
+macOS and Windows. Tokens last a year.
 
 ## Add it to your client
 
 ```sh
-claude mcp add --scope user anilist -- anilist-mcp
-codex mcp add anilist -- anilist-mcp
-pi mcp add anilist -- anilist-mcp
+claude mcp add --scope user anilist -- mcp-for-anilist
+codex mcp add anilist -- mcp-for-anilist
+pi mcp add anilist -- mcp-for-anilist
 ```
 
 Other clients:
 
 ```json
-{ "mcpServers": { "anilist": { "command": "anilist-mcp" } } }
+{ "mcpServers": { "anilist": { "command": "mcp-for-anilist" } } }
 ```
 
-If the client can't find it, use the full path from `command -v anilist-mcp`.
+If the client can't find it, use the full path from `command -v mcp-for-anilist`.
 
 ## Tools
 

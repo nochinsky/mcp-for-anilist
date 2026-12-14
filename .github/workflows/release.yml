@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag vX.Y.Z builds anilist-mcp for each platform and publishes the archives as a
+# Pushing a tag vX.Y.Z builds mcp-for-anilist for each platform and publishes the archives as a
 # GitHub release, for people without Go. `go install ...@vX.Y.Z` needs nothing from here.
 on:
   push:
@@ -28,14 +28,14 @@ jobs:
           mkdir dist
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os=${target%/*} arch=${target#*/}
-            name=anilist-mcp_${TAG}_${os}_${arch}
-            exe=anilist-mcp; [ "$os" = windows ] && exe=anilist-mcp.exe
+            name=mcp-for-anilist_${TAG}_${os}_${arch}
+            exe=mcp-for-anilist; [ "$os" = windows ] && exe=mcp-for-anilist.exe
             mkdir "$name"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$name/$exe" ./cmd/anilist-mcp
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$name/$exe" ./cmd/mcp-for-anilist
             cp LICENSE README.md "$name/"
             if [ "$os" = windows ]; then zip -qr "dist/$name.zip" "$name"; else tar -czf "dist/$name.tar.gz" "$name"; fi
           done
-          test "$(anilist-mcp_${TAG}_linux_amd64/anilist-mcp version)" = "$TAG"
+          test "$(mcp-for-anilist_${TAG}_linux_amd64/mcp-for-anilist version)" = "$TAG"
           cd dist && sha256sum * > checksums.txt
       - name: Publish
         env:

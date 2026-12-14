@@ -1,3 +1,3 @@
-module github.com/nochinsky/anilist-manager-mcp
+module github.com/nochinsky/mcp-for-anilist
 
 go 1.24

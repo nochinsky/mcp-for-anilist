@@ -146,7 +146,7 @@ func (c *Client) limit(status int, h http.Header) {
 
 // ErrToken means AniList refused the token.
 var ErrToken = errors.New("AniList refused the access token (expired or revoked): " +
-	"make a new one and save it (anilist-mcp help)")
+	"make a new one and save it (mcp-for-anilist help)")
 
 func decode(status int, data []byte, write bool, out any) error {
 	var envelope struct {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nochinsky/anilist-manager-mcp/internal/mcp"
+	"github.com/nochinsky/mcp-for-anilist/internal/mcp"
 )
 
 // Instructions tell the model how the tools fit together.

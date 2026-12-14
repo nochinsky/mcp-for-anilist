@@ -1,4 +1,4 @@
-// anilist-mcp is an unofficial MCP server for AniList: an AI harness starts it and talks to it
+// mcp-for-anilist is an unofficial MCP server for AniList: an AI harness starts it and talks to it
 // over stdin and stdout, to read and change the user's anime and manga lists.
 package main
 
@@ -17,16 +17,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nochinsky/anilist-manager-mcp/internal/anilist"
-	"github.com/nochinsky/anilist-manager-mcp/internal/mcp"
+	"github.com/nochinsky/mcp-for-anilist/internal/anilist"
+	"github.com/nochinsky/mcp-for-anilist/internal/mcp"
 )
 
-const usage = `anilist-mcp %s: an unofficial MCP server for AniList.
+const usage = `mcp-for-anilist %s: an unofficial MCP server for AniList.
 
 Usage:
-  anilist-mcp          serve MCP on stdin and stdout (your AI harness runs this)
-  anilist-mcp whoami   check the token: the AniList user it belongs to, and when it expires
-  anilist-mcp version  print the version
+  mcp-for-anilist          serve MCP on stdin and stdout (your AI harness runs this)
+  mcp-for-anilist whoami   check the token: the AniList user it belongs to, and when it expires
+  mcp-for-anilist version  print the version
 
 The token is read from $ANILIST_TOKEN, or else from
   %s
@@ -61,7 +61,7 @@ func main() {
 		}
 		fmt.Printf(usage, version(), file, save)
 	default:
-		fmt.Fprintf(os.Stderr, "anilist-mcp: unknown command %q (see anilist-mcp help)\n", cmd)
+		fmt.Fprintf(os.Stderr, "mcp-for-anilist: unknown command %q (see mcp-for-anilist help)\n", cmd)
 		os.Exit(2)
 	}
 }
@@ -77,13 +77,13 @@ func version() string {
 
 func serve() int {
 	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-		fmt.Fprintln(os.Stderr, "anilist-mcp speaks MCP on stdin and stdout: add it to your AI harness "+
-			"(see anilist-mcp help). Ctrl+D quits.")
+		fmt.Fprintln(os.Stderr, "mcp-for-anilist speaks MCP on stdin and stdout: add it to your AI harness "+
+			"(see mcp-for-anilist help). Ctrl+D quits.")
 	}
 	a := anilist.New(client())
-	server := &mcp.Server{Name: "anilist-mcp", Version: version(), Instructions: anilist.Instructions, Tools: a.Tools()}
+	server := &mcp.Server{Name: "mcp-for-anilist", Version: version(), Instructions: anilist.Instructions, Tools: a.Tools()}
 	if err := server.Serve(os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "anilist-mcp:", err)
+		fmt.Fprintln(os.Stderr, "mcp-for-anilist:", err)
 		return 1
 	}
 	return 0
@@ -94,7 +94,7 @@ func whoami() int {
 	defer cancel()
 	v, err := anilist.New(client()).Viewer(ctx)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "anilist-mcp:", err)
+		fmt.Fprintln(os.Stderr, "mcp-for-anilist:", err)
 		return 1
 	}
 	fmt.Printf("%s (%s), scores in %s\n", v.Name, v.SiteURL, v.MediaListOptions.ScoreFormat)
@@ -102,7 +102,7 @@ func whoami() int {
 	if exp := expiry(t); !exp.IsZero() {
 		fmt.Printf("The token expires on %s.\n", exp.Format("2 January 2006"))
 		if time.Until(exp) < 30*24*time.Hour {
-			fmt.Fprintln(os.Stderr, "warning: that's soon; make a new one (see anilist-mcp help)")
+			fmt.Fprintln(os.Stderr, "warning: that's soon; make a new one (see mcp-for-anilist help)")
 		}
 	}
 	if os.Getenv("ANILIST_TOKEN") == "" {
@@ -129,16 +129,16 @@ func expiry(token string) time.Time {
 }
 
 func client() *anilist.Client {
-	return anilist.NewClient(token, "anilist-mcp/"+version()+" (+https://github.com/nochinsky/anilist-manager-mcp)")
+	return anilist.NewClient(token, "mcp-for-anilist/"+version()+" (+https://github.com/nochinsky/mcp-for-anilist)")
 }
 
-// tokenFile is where the token is kept: ~/.config/anilist-mcp/token on Linux.
+// tokenFile is where the token is kept: ~/.config/mcp-for-anilist/token on Linux.
 func tokenFile() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = "."
 	}
-	return filepath.Join(dir, "anilist-mcp", "token")
+	return filepath.Join(dir, "mcp-for-anilist", "token")
 }
 
 // token is $ANILIST_TOKEN, or the token file's first line.
@@ -148,7 +148,7 @@ func token() (string, error) {
 	}
 	f, err := os.Open(tokenFile())
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("no AniList token: set ANILIST_TOKEN or save one in %s (see anilist-mcp help)", tokenFile())
+		return "", fmt.Errorf("no AniList token: set ANILIST_TOKEN or save one in %s (see mcp-for-anilist help)", tokenFile())
 	}
 	if err != nil {
 		return "", err
@@ -158,7 +158,7 @@ func token() (string, error) {
 	if t := clean(line); t != "" {
 		return t, nil
 	}
-	return "", fmt.Errorf("%s is empty: save an AniList token in it (see anilist-mcp help)", tokenFile())
+	return "", fmt.Errorf("%s is empty: save an AniList token in it (see mcp-for-anilist help)", tokenFile())
 }
 
 func clean(t string) string {
