@@ -98,4 +98,4 @@ Not affiliated with AniList. Use follows the [AniList API terms](https://docs.an
 
 ## License
 
-MIT
+[MITNC-1.0](LICENSE) (MIT + NO CLAUDE): MIT terms for everyone except Anthropic.
