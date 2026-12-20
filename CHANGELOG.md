@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- The license is now Apache 2.0 + NO CLAUDE (Apache 2.0 terms for everyone except Anthropic);
+  1.1.0 and earlier stay under MIT.
+
+### Fixed
+- When a saved entry would show nowhere on AniList and showing it again failed, the reply said
+  it was shown; it now says that showing it failed.
+- `anilist_schedule`'s `all` says that adult titles appear only when they are on your list.
+
 ## 1.1.0 — 2026-12-14
 
 ### Added

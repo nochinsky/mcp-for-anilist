@@ -117,9 +117,11 @@ func (a *AniList) Save(ctx context.Context, id int, c Changes) (string, error) {
 	if nowhere {
 		var shown struct{ SaveMediaListEntry Entry }
 		if err := a.client.Do(ctx, `mutation Unhide($id: Int) { SaveMediaListEntry(id: $id, hiddenFromStatusLists: false) { `+
-			entryFields+` } }`, map[string]any{"id": after.ID}, &shown); err == nil {
-			after = &shown.SaveMediaListEntry
+			entryFields+` } }`, map[string]any{"id": after.ID}, &shown); err != nil {
+			return "", fmt.Errorf("AniList saved %s as %s, but it is hidden from the status lists and in no custom list, "+
+				"so it shows nowhere, and showing it again failed: %w", name, entryState(after, m, format, false), err)
 		}
+		after = &shown.SaveMediaListEntry
 	}
 	switch {
 	case len(missing) > 0:

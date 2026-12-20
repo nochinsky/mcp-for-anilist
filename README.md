@@ -74,7 +74,7 @@ else's.
 
 ## Notes
 
-- Every change replies with what was there before, so it can be undone.
+- A change to a list entry replies with what was there before, so it can be undone.
 - Read tools are marked read-only and the rest destructive, so your client can ask before a
   change.
 - List scores use your own score format and are never converted.

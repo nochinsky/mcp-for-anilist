@@ -247,4 +247,12 @@ func TestSaveNeverHidesInNoList(t *testing.T) {
 	if ops := f.ops(); !reflect.DeepEqual(ops, []string{"Entries", "Save", "Unhide"}) {
 		t.Errorf("requests %v", ops)
 	}
+
+	// Showing it again fails: the answer must not claim it was shown.
+	f.answers["Unhide"] = `{"errors": [{"message": "Internal Server Error.", "status": 500}], "data": null}`
+	_, err = a.Save(context.Background(), 154587, Changes{Hidden: &yes})
+	if err == nil || !strings.Contains(err.Error(), "so it shows nowhere, and showing it again failed") ||
+		strings.Contains(err.Error(), "was not hidden") {
+		t.Errorf("error %v", err)
+	}
 }

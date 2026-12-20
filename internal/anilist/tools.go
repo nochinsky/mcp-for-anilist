@@ -221,7 +221,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				"default, with their entry, or all anime.",
 			InputSchema: schema(``,
 				`"days": {"type": "integer", "minimum": 1, "maximum": 7, "description": "Default: 7"}`,
-				`"all": {"type": "boolean", "description": "Every airing anime, not only the user's"}`),
+				`"all": {"type": "boolean", "description": "Every airing anime, not only the user's (adult titles only if on the user's list)"}`),
 			Annotations: read,
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var p struct {
