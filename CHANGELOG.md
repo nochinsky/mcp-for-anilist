@@ -5,8 +5,13 @@
 ### Changed
 - The license is now Apache 2.0 + NO CLAUDE (Apache 2.0 terms for everyone except Anthropic);
   1.1.0 and earlier stay under MIT.
+- `anilist_remove` takes up to 20 titles at once, not 50: AniList counts every deletion against
+  its rate limit, 30 a minute at the moment, so a longer call stopped partway.
 
 ### Fixed
+- macOS: the README saved the token where the program doesn't look for it, and the command in
+  `mcp-for-anilist help` broke on the space in the path.
+- Windows: `whoami` always warned that others can read the token.
 - When a saved entry would show nowhere on AniList and showing it again failed, the reply said
   it was shown; it now says that showing it failed.
 - `anilist_schedule`'s `all` says that adult titles appear only when they are on your list.

@@ -26,6 +26,17 @@ func TestToken(t *testing.T) {
 	}
 }
 
+func TestShellQuote(t *testing.T) {
+	for path, want := range map[string]string{
+		"/Users/kim/Library/Application Support/mcp-for-anilist/token": "'/Users/kim/Library/Application Support/mcp-for-anilist/token'",
+		"/home/o'brien/token": `'/home/o'\''brien/token'`,
+	} {
+		if got := shellQuote(path); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
 func TestExpiry(t *testing.T) {
 	// header.payload.signature, the payload {"aud":"1","exp":1798761600}
 	if got := expiry("eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIxIiwiZXhwIjoxNzk4NzYxNjAwfQ.c2ln"); got.Unix() != 1798761600 {

@@ -27,8 +27,14 @@ func (c Changes) empty() bool {
 		c.Completed == nil && c.CustomLists == nil && c.Advanced == nil
 }
 
-// MaxMany is how many titles one call saves or removes.
-const MaxMany = 50
+const (
+	// MaxMany is how many titles one call saves.
+	MaxMany = 50
+	// MaxRemove is how many titles one call removes. AniList has no bulk delete and counts every
+	// deletion against its rate limit, several in one request included, so this many must fit in
+	// a minute's 30 with room for the calls around them.
+	MaxRemove = 20
+)
 
 // lookup is the signed-in user and the titles with the user's entries for them, by media ID,
 // checked to be theirs. It reads the user afresh, for their current list options.

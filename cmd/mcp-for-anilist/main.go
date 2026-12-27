@@ -57,7 +57,7 @@ func main() {
 		file := tokenFile()
 		save := " with a text editor."
 		if runtime.GOOS != "windows" {
-			save = fmt.Sprintf(saveToken, filepath.Dir(file), file)
+			save = fmt.Sprintf(saveToken, shellQuote(filepath.Dir(file)), shellQuote(file))
 		}
 		fmt.Printf(usage, version(), file, save)
 	default:
@@ -105,12 +105,17 @@ func whoami() int {
 			fmt.Fprintln(os.Stderr, "warning: that's soon; make a new one (see mcp-for-anilist help)")
 		}
 	}
-	if os.Getenv("ANILIST_TOKEN") == "" {
+	if os.Getenv("ANILIST_TOKEN") == "" && runtime.GOOS != "windows" { // Go makes up the permissions there
 		if info, err := os.Stat(tokenFile()); err == nil && info.Mode().Perm()&0o077 != 0 {
-			fmt.Fprintf(os.Stderr, "warning: others can read %s; fix it with: chmod 600 %[1]s\n", tokenFile())
+			fmt.Fprintf(os.Stderr, "warning: others can read %s; fix it with: chmod 600 %s\n", tokenFile(), shellQuote(tokenFile()))
 		}
 	}
 	return 0
+}
+
+// shellQuote quotes a path to paste into a shell: on macOS, the token's has a space in it.
+func shellQuote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 // expiry is when a token expires: AniList's tokens are JWTs whose payload says so. The zero
