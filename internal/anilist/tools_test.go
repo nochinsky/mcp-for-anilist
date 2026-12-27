@@ -66,6 +66,8 @@ func TestToolArguments(t *testing.T) {
 		`{"custom_list": "Comfy"}`:               "custom_list needs type",
 		`{"review_id": 2, "type": "ANIME"}`:      "type goes with custom_list",
 		`{"custom_list": "Comfy", "type": "TV"}`: "type must be one of ANIME, MANGA",
+
+		`{"media_ids": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]}`: "media_ids takes 1 to 20 IDs",
 	})
 	refuses(t, f, tool(a, "anilist_favourite"), map[string]string{
 		`{"id": 5, "favourite": true}`:                                    "type is required",

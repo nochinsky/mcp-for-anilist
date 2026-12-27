@@ -27,16 +27,25 @@ On macOS, run `xattr -d com.apple.quarantine mcp-for-anilist` once.
    application. Any name works; set the redirect URL to `https://anilist.co/api/v2/oauth/pin`.
 2. Open `https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_CLIENT_ID&response_type=token`
    and approve. AniList shows you a token.
-3. Save the token and check it:
+3. Save the token: run the command for your system, paste the token, press Enter, then Ctrl+D.
+
+On Linux:
 
 ```sh
 mkdir -p ~/.config/mcp-for-anilist && (umask 077 && cat > ~/.config/mcp-for-anilist/token)
-# paste the token, press Enter, then Ctrl+D
-mcp-for-anilist whoami
 ```
 
-You can also set `ANILIST_TOKEN` instead. `mcp-for-anilist help` shows where the file goes on
-macOS and Windows. Tokens last a year.
+On macOS:
+
+```sh
+mkdir -p ~/Library/"Application Support"/mcp-for-anilist && (umask 077 && cat > ~/Library/"Application Support"/mcp-for-anilist/token)
+```
+
+On Windows, save it with a text editor in the file that `mcp-for-anilist help` names.
+
+Then check it with `mcp-for-anilist whoami`.
+
+You can also set `ANILIST_TOKEN` instead. Tokens last a year.
 
 ## Add it to your client
 
@@ -67,7 +76,7 @@ If the client can't find it, use the full path from `command -v mcp-for-anilist`
 | `anilist_favourite` | Add, remove or reorder favourites |
 | `anilist_review` | Write or edit a review |
 | `anilist_vote` | Vote on a review or a recommendation |
-| `anilist_remove` | Delete entries, a review or a custom list |
+| `anilist_remove` | Delete entries (up to 20 at once), a review or a custom list |
 
 The profile and list tools default to your own account; give them a user name to read someone
 else's.

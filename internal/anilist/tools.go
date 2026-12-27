@@ -37,12 +37,16 @@ var (
 // Schema pieces used by several tools.
 const (
 	mediaID  = `"media_id": {"type": "integer", "minimum": 1, "description": "AniList media ID"}`
-	mediaIDs = `"media_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1, "maxItems": 50, ` +
-		`"description": "Several titles instead of media_id"}`
 	userName = `"user": {"type": "string", "description": "Another user's AniList name; default: the signed-in user"}`
 	fuzzyDay = `{"type": "string", "description": "YYYY-MM-DD (or YYYY-MM, YYYY); \"\" removes it"}`
 	noExtra  = `, "additionalProperties": false}`
 )
+
+// mediaIDs is the schema of media_ids, taking up to limit titles.
+func mediaIDs(limit int) string {
+	return fmt.Sprintf(`"media_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1, `+
+		`"maxItems": %d, "description": "Several titles instead of media_id, up to %[1]d"}`, limit)
+}
 
 // Tools are the MCP tools: five that read, four that change things and one that deletes.
 func (a *AniList) Tools() []mcp.Tool {
@@ -245,7 +249,7 @@ func (a *AniList) Tools() []mcp.Tool {
 			Description: "Add an anime or manga to the user's list, or change its entry. Only the fields given change. " +
 				"Returns the entry before and after. With media_ids, makes one change to several titles already on " +
 				"the list (status, score, repeat, priority, private, hidden, started and completed only).",
-			InputSchema: schema(``, mediaID, mediaIDs,
+			InputSchema: schema(``, mediaID, mediaIDs(MaxMany),
 				`"status": {"type": "string", "enum": `+list(statuses)+`, "description": "Needed to add a title"}`,
 				`"progress": {"type": "integer", "minimum": 0, "description": "Episodes watched or chapters read in total"}`,
 				`"volumes": {"type": "integer", "minimum": 0, "description": "Manga volumes read in total"}`,
@@ -280,7 +284,7 @@ func (a *AniList) Tools() []mcp.Tool {
 				if err := parse(args, &p); err != nil {
 					return "", err
 				}
-				ids, err := mediaList(p.MediaID, p.MediaIDs)
+				ids, err := mediaList(p.MediaID, p.MediaIDs, MaxMany)
 				if err != nil {
 					return "", err
 				}
@@ -410,7 +414,7 @@ func (a *AniList) Tools() []mcp.Tool {
 			Description: "Delete, by exactly one of: titles from the user's list (media_id, or media_ids for several), " +
 				"with their progress, score and notes; one of the user's reviews (review_id); or one of their custom " +
 				"lists (custom_list and type; its titles stay on the list). Returns what was deleted.",
-			InputSchema: schema(``, mediaID, mediaIDs,
+			InputSchema: schema(``, mediaID, mediaIDs(MaxRemove),
 				`"review_id": {"type": "integer", "minimum": 1}`,
 				`"custom_list": {"type": "string", "description": "A custom list's name"}`,
 				`"type": {"type": "string", "enum": ["ANIME", "MANGA"], "description": "The custom list's: anime or manga"}`),
@@ -448,7 +452,7 @@ func (a *AniList) Tools() []mcp.Tool {
 					}
 					return a.RemoveList(ctx, kind, list)
 				}
-				ids, err := mediaList(p.MediaID, p.MediaIDs)
+				ids, err := mediaList(p.MediaID, p.MediaIDs, MaxRemove)
 				if err != nil {
 					return "", err
 				}
@@ -500,8 +504,8 @@ func exactlyOne(given map[string]int) error {
 	return fmt.Errorf("give only one of %s, not %s", strings.Join(names, ", "), strings.Join(set, " and "))
 }
 
-// mediaList is media_id, or media_ids: positive, each once, at most MaxMany.
-func mediaList(id int, ids []int) ([]int, error) {
+// mediaList is media_id, or media_ids: positive, each once, at most limit of them.
+func mediaList(id int, ids []int, limit int) ([]int, error) {
 	switch {
 	case id != 0 && ids != nil:
 		return nil, fmt.Errorf("give media_id or media_ids, not both")
@@ -509,8 +513,8 @@ func mediaList(id int, ids []int) ([]int, error) {
 		return nil, fmt.Errorf("media_id is required")
 	case ids == nil:
 		return []int{id}, nil
-	case len(ids) == 0 || len(ids) > MaxMany:
-		return nil, fmt.Errorf("media_ids takes 1 to %d IDs", MaxMany)
+	case len(ids) == 0 || len(ids) > limit:
+		return nil, fmt.Errorf("media_ids takes 1 to %d IDs", limit)
 	}
 	seen := map[int]bool{}
 	for _, id := range ids {

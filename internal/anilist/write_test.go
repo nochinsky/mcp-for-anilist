@@ -2,9 +2,15 @@ package anilist
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSaveSendsOnlyTheGivenFields(t *testing.T) {
@@ -188,6 +194,41 @@ func TestRemove(t *testing.T) {
 	wantError(t, err, "not on the user's list, so nothing was removed")
 	if ops := f.ops(); len(ops) != before+1 {
 		t.Errorf("deleted something that wasn't there: %v", ops[before:])
+	}
+}
+
+// The most titles one call removes fit in AniList's limit of 30 requests a minute, where every
+// deletion counts, so that the call finishes without waiting.
+func TestRemoveFitsTheRateLimit(t *testing.T) {
+	var ids []int
+	var media []string
+	for id := 1; id <= MaxRemove; id++ {
+		ids = append(ids, id)
+		media = append(media, fmt.Sprintf(`{"id": %d, "type": "ANIME", "title": {"userPreferred": "Title %[1]d"},
+			"mediaListEntry": {"id": %d, "userId": 7, "status": "PLANNING"}}`, id, 100+id))
+	}
+	remaining := 30
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		data := `{"DeleteMediaListEntry": {"deleted": true}}`
+		cost := 1
+		if strings.Contains(string(body), "query Entries") {
+			data, cost = entries(media...), 2 // the user and the titles
+		}
+		remaining -= cost
+		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+		w.Write([]byte(`{"data": ` + data + `}`))
+	}))
+	defer srv.Close()
+	c := NewClient(func() (string, error) { return "t", nil }, "ua")
+	c.URL = srv.URL
+	c.sleep = func(context.Context, time.Duration) error { t.Error("waited for the rate limit"); return nil }
+	out, err := New(c).Remove(context.Background(), ids)
+	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("Removed %d titles", MaxRemove)) {
+		t.Errorf("got %q, %v", out, err)
+	}
+	if remaining < 5 {
+		t.Errorf("only %d requests left for the calls around it", remaining)
 	}
 }
 
